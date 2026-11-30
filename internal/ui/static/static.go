@@ -85,6 +85,7 @@ func GenerateStylesheetsBundles() error {
 		"system_serif":      {"css/system.css", "css/serif.css", "css/common.css"},
 		"system_sans_serif": {"css/system.css", "css/sans_serif.css", "css/common.css"},
 		"eink":              {"css/light.css", "css/serif.css", "css/common.css", "css/eink.css"},
+		"reeder":            {"css/light.css", "css/sans_serif.css", "css/common.css", "css/reeder.css"},
 	}
 
 	StylesheetBundles = make(map[string]asset, len(bundles))

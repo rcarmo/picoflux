@@ -2,10 +2,12 @@
 <!DOCTYPE html>
 <html lang="{{ replace .language "_" "-"}}">
 <head>
+    {{ $cspNonce := nonce }}
     <meta charset="utf-8">
     <title>{{template "title" .}} - picoflux</title>
 
     <meta name="apple-mobile-web-app-title" content="picoflux">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="googlebot" content="notranslate">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="referrer" content="no-referrer">
@@ -25,8 +27,28 @@
     <link rel="apple-touch-icon" sizes="167x167" href="{{ iconPath "icon-167.png" }}">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ iconPath "icon-180.png" }}">
 
-    {{ $cspNonce := nonce }}
     {{ csp .user $cspNonce | safeHTML }}
+    {{ if eq .theme "reeder" }}
+    <script nonce="{{ $cspNonce }}">
+        (() => {
+            let appearance = "auto";
+            try {
+                appearance = localStorage.getItem("picoflux:reeder:appearance") || "auto";
+            } catch (_) {
+                // Storage can be unavailable in private or locked-down browsing contexts.
+            }
+            const allowed = appearance === "light" || appearance === "dark" || appearance === "black";
+            if (allowed) document.documentElement.dataset.appearance = appearance;
+            if (allowed) {
+                const color = appearance === "light" ? "#f7f6f4" : appearance === "black" ? "#000000" : "#1e1e1e";
+                document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+                    meta.content = color;
+                    meta.removeAttribute("media");
+                });
+            }
+        })();
+    </script>
+    {{ end }}
     <link rel="stylesheet" nonce="{{ $cspNonce }}" type="text/css" href="{{ routePath "/stylesheets/%s/%s.css" .theme_checksum .theme }}">
     <script nonce="{{ $cspNonce }}" src="{{ routePath "/js/%s/%s.js" .app_js_checksum "app" }}" type="module"></script>
     {{ if .user -}}
