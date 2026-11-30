@@ -12,7 +12,7 @@ import (
 
 // insertEntry is a test helper that inserts an entry with explicit title,
 // content and published date.
-func insertEntry(t *testing.T, store *Storage, user *model.User, feed *model.Feed, hash, title, content string, published time.Time) *model.Entry {
+func insertEntry(t testing.TB, store *Storage, user *model.User, feed *model.Feed, hash, title, content string, published time.Time) *model.Entry {
 	t.Helper()
 
 	entry := model.NewEntry()

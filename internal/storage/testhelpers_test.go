@@ -15,7 +15,7 @@ import (
 // newTestStore creates an isolated, schema-migrated SQLite database backed by a
 // temporary file and returns a *Storage wired to it. The database is removed
 // automatically when the test finishes.
-func newTestStore(t *testing.T) *Storage {
+func newTestStore(t testing.TB) *Storage {
 	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "picoflux-test.db")
@@ -33,7 +33,7 @@ func newTestStore(t *testing.T) *Storage {
 }
 
 // createTestUser inserts a user and returns it.
-func createTestUser(t *testing.T, store *Storage, username string) *model.User {
+func createTestUser(t testing.TB, store *Storage, username string) *model.User {
 	t.Helper()
 
 	user, err := store.CreateUser(&model.UserCreationRequest{
@@ -47,7 +47,7 @@ func createTestUser(t *testing.T, store *Storage, username string) *model.User {
 }
 
 // createTestFeed inserts a feed (and category) for the given user and returns it.
-func createTestFeed(t *testing.T, store *Storage, user *model.User, feedURL string) *model.Feed {
+func createTestFeed(t testing.TB, store *Storage, user *model.User, feedURL string) *model.Feed {
 	t.Helper()
 
 	category, err := store.FirstCategory(user.ID)

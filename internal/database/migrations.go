@@ -80,6 +80,21 @@ var migrations = []func(tx *sql.Tx) error{
 		_, err := tx.Exec(`DROP INDEX IF EXISTS entries_user_status_changed_idx`)
 		return err
 	},
+	// v6: leave the FTS index alone for read, star, and other metadata updates.
+	func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			DROP TRIGGER entries_fts_au;
+			CREATE TRIGGER entries_fts_au AFTER UPDATE OF id, title, content ON entries
+			WHEN old.id IS NOT new.id OR old.title IS NOT new.title OR coalesce(old.content, '') IS NOT coalesce(new.content, '')
+			BEGIN
+				INSERT INTO entries_fts (entries_fts, rowid, title, content)
+				VALUES ('delete', old.id, old.title, coalesce(old.content, ''));
+				INSERT INTO entries_fts (rowid, title, content)
+				VALUES (new.id, new.title, coalesce(new.content, ''));
+			END;
+		`)
+		return err
+	},
 }
 
 const schemaSQLite = `

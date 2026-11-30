@@ -128,8 +128,10 @@ add-string:
 		mv tmp "$$file"; \
 	done
 
+TEST_FLAGS ?= -cover -race
+
 test:
-	scripts/test-profile.sh -cover -race
+	scripts/test-profile.sh $(TEST_FLAGS)
 
 lint:
 	go vet ./...

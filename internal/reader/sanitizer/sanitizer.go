@@ -4,6 +4,7 @@
 package sanitizer // import "miniflux.app/v2/internal/reader/sanitizer"
 
 import (
+	"bytes"
 	"io"
 	"net/url"
 	"slices"
@@ -191,8 +192,9 @@ func SanitizeHTML(baseURL, rawHTML string, sanitizerOptions *SanitizerOptions) s
 
 	// Errors are a non-issue, so they're handled in filterAndRenderHTML
 	parsedBaseUrl, _ := url.Parse(baseURL)
+	var attrs bytes.Buffer
 	for c := body.FirstChild; c != nil; c = c.NextSibling {
-		if err := filterAndRenderHTML(&buffer, c, parsedBaseUrl, sanitizerOptions); err != nil {
+		if err := filterAndRenderHTML(&buffer, &attrs, c, parsedBaseUrl, sanitizerOptions); err != nil {
 			return ""
 		}
 	}
@@ -235,7 +237,7 @@ func findAllowedIframeSourceDomain(iframeSourceURL string) (string, bool) {
 	return "", false
 }
 
-func filterAndRenderHTML(buf *strings.Builder, n *html.Node, parsedBaseUrl *url.URL, sanitizerOptions *SanitizerOptions) error {
+func filterAndRenderHTML(buf *strings.Builder, attrs *bytes.Buffer, n *html.Node, parsedBaseUrl *url.URL, sanitizerOptions *SanitizerOptions) error {
 	if n == nil {
 		return nil
 	}
@@ -252,24 +254,22 @@ func filterAndRenderHTML(buf *strings.Builder, n *html.Node, parsedBaseUrl *url.
 		_, ok := allowedHTMLTagsAndAttributes[tag]
 		if !ok {
 			// The tag isn't allowed, but we're still interested in its content
-			return filterAndRenderHTMLChildren(buf, n, parsedBaseUrl, sanitizerOptions)
+			return filterAndRenderHTMLChildren(buf, attrs, n, parsedBaseUrl, sanitizerOptions)
 		}
 
-		htmlAttributes, hasAllRequiredAttributes := sanitizeAttributes(parsedBaseUrl, tag, n.Attr, sanitizerOptions)
-		if !hasAllRequiredAttributes {
+		if !sanitizeAttributes(attrs, parsedBaseUrl, tag, n.Attr, sanitizerOptions) {
 			if tag == "iframe" {
 				// A blocked iframe should not have its inner content rendered.
 				return nil
 			}
 			// The tag doesn't have every required attributes but we're still interested in its content
-			return filterAndRenderHTMLChildren(buf, n, parsedBaseUrl, sanitizerOptions)
+			return filterAndRenderHTMLChildren(buf, attrs, n, parsedBaseUrl, sanitizerOptions)
 		}
 		buf.WriteByte('<')
 		buf.WriteString(n.Data)
-		if htmlAttributes != "" {
-			buf.WriteByte(' ')
-			buf.WriteString(htmlAttributes)
-		}
+		// Copy the fully validated attributes before recursing. Child nodes
+		// can reuse the same scratch buffer without changing the output.
+		buf.Write(attrs.Bytes())
 		buf.WriteByte('>')
 
 		if isSelfContainedTag(tag) {
@@ -278,7 +278,7 @@ func filterAndRenderHTML(buf *strings.Builder, n *html.Node, parsedBaseUrl *url.
 
 		if tag != "iframe" {
 			// iframes aren't allowed to have child nodes.
-			filterAndRenderHTMLChildren(buf, n, parsedBaseUrl, sanitizerOptions)
+			filterAndRenderHTMLChildren(buf, attrs, n, parsedBaseUrl, sanitizerOptions)
 		}
 
 		buf.WriteString("</")
@@ -289,9 +289,9 @@ func filterAndRenderHTML(buf *strings.Builder, n *html.Node, parsedBaseUrl *url.
 	return nil
 }
 
-func filterAndRenderHTMLChildren(buf *strings.Builder, n *html.Node, parsedBaseUrl *url.URL, sanitizerOptions *SanitizerOptions) error {
+func filterAndRenderHTMLChildren(buf *strings.Builder, attrs *bytes.Buffer, n *html.Node, parsedBaseUrl *url.URL, sanitizerOptions *SanitizerOptions) error {
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if err := filterAndRenderHTML(buf, c, parsedBaseUrl, sanitizerOptions); err != nil {
+		if err := filterAndRenderHTML(buf, attrs, c, parsedBaseUrl, sanitizerOptions); err != nil {
 			return err
 		}
 	}
@@ -454,14 +454,10 @@ func trackAttributes(s *mandatoryAttributesStruct, attributeName string) {
 	}
 }
 
-func sanitizeAttributes(parsedBaseUrl *url.URL, tagName string, attributes []html.Attribute, sanitizerOptions *SanitizerOptions) (string, bool) {
-	var htmlAttrs strings.Builder
-	// Rough estimate: most attributes are short; ~24 bytes (key + ="value") is
-	// a reasonable starting point. Avoids early grows for typical elements.
-	htmlAttrs.Grow(len(attributes) * 24)
+func sanitizeAttributes(htmlAttrs *bytes.Buffer, parsedBaseUrl *url.URL, tagName string, attributes []html.Attribute, sanitizerOptions *SanitizerOptions) bool {
+	htmlAttrs.Reset()
 
-	// writeAttr appends key="value" to htmlAttrs, prefixing with a single
-	// space when not the first written attribute. value is HTML-escaped.
+	// writeAttr appends a space followed by key="value" with an escaped value.
 	writeAttr := func(key, value string) {
 		htmlAttrs.WriteByte(' ')
 		htmlAttrs.WriteString(key)
@@ -525,7 +521,7 @@ func sanitizeAttributes(parsedBaseUrl *url.URL, tagName string, attributes []htm
 			case tagName == "iframe":
 				iframeSourceDomain, trustedIframeDomain := findAllowedIframeSourceDomain(attribute.Val)
 				if !trustedIframeDomain {
-					return "", false
+					return false
 				}
 
 				value = rewriteIframeURL(attribute.Val)
@@ -540,7 +536,7 @@ func sanitizeAttributes(parsedBaseUrl *url.URL, tagName string, attributes []htm
 				isAnchorLink = true
 			default:
 				if isBlockedResource(value) {
-					return "", false
+					return false
 				}
 
 				var err error
@@ -570,7 +566,7 @@ func sanitizeAttributes(parsedBaseUrl *url.URL, tagName string, attributes []htm
 	}
 
 	if !hasRequiredAttributes(&mandatoryAttributes, tagName) {
-		return "", false
+		return false
 	}
 
 	if !isAnchorLink {
@@ -598,7 +594,7 @@ func sanitizeAttributes(parsedBaseUrl *url.URL, tagName string, attributes []htm
 		}
 	}
 
-	return strings.TrimLeft(htmlAttrs.String(), " "), true
+	return true
 }
 
 func sanitizeSrcsetAttr(parsedBaseURL *url.URL, value string) string {
