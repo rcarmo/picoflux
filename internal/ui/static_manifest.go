@@ -14,7 +14,9 @@ import (
 
 func webManifestColors(theme string) (backgroundColor, themeColor string) {
 	backgroundColor = model.ThemeColor(theme, "light")
-	themeColor = backgroundColor
+	if theme == "reeder" {
+		themeColor = backgroundColor
+	}
 	return backgroundColor, themeColor
 }
 
@@ -53,7 +55,7 @@ func (h *handler) showWebManifest(w http.ResponseWriter, r *http.Request) {
 		ShareTarget     webManifestShareTarget `json:"share_target"`
 		Display         string                 `json:"display"`
 		BackgroundColor string                 `json:"background_color"`
-		ThemeColor      string                 `json:"theme_color"`
+		ThemeColor      string                 `json:"theme_color,omitempty"`
 		Shortcuts       []webManifestShortcut  `json:"shortcuts"`
 	}
 

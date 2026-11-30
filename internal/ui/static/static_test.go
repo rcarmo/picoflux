@@ -5,6 +5,10 @@ package static
 
 import (
 	"bytes"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -31,14 +35,90 @@ func TestReederStylesheetBundle(t *testing.T) {
 		[]byte(".entry-content"),
 		[]byte("fieldset"),
 		[]byte("dialog"),
+		[]byte("--rc-meta-foreground:#575553"),
+		[]byte("--rc-button-background:#b5443f"),
+		[]byte("--rc-meta-foreground:#bcbcbc"),
+		[]byte("--rc-read-title:#adadad"),
+		[]byte("--rc-button-background:#a9413d"),
+		[]byte(".item-status-read .item-title a{color:var(--rc-read-title)"),
+		[]byte(".item-meta-icons .icon-label{position:absolute"),
+		[]byte("clip-path:inset(50%)"),
+		[]byte("input[type=text]:focus-visible"),
+		[]byte(".skip-to-content-link:focus{z-index:20}"),
+		[]byte(".toast-animate{animation:rc-toast-hold 2s"),
 	} {
 		if !bytes.Contains(bundle.Data, token) {
 			t.Errorf("reeder.css bundle is missing %q", token)
 		}
 	}
+	if bytes.Contains(bundle.Data, []byte(".item-meta-icons .icon-label{display:none")) {
+		t.Error("mobile Reeder styles hide action labels from the accessibility tree")
+	}
 	if bytes.Contains(bundle.Data, []byte("/* Reeder Classic theme")) {
 		t.Error("reeder.css bundle still contains its source comment; minification did not run")
 	}
+}
+
+func TestReederFunctionalTextContrast(t *testing.T) {
+	tests := []struct {
+		name       string
+		foreground string
+		background string
+	}{
+		{"light metadata on page", "#575553", "#f7f6f4"},
+		{"light metadata on pill", "#575553", "#e4e3e1"},
+		{"light metadata on selected row", "#575553", "#dedddb"},
+		{"light read title", "#575553", "#dedddb"},
+		{"light form help", "#575553", "#fbfaf9"},
+		{"light button label", "#ffffff", "#b5443f"},
+		{"dark metadata on page", "#bcbcbc", "#1e1e1e"},
+		{"dark metadata on pill", "#bcbcbc", "#3a3a3a"},
+		{"dark metadata on selected row", "#bcbcbc", "#343434"},
+		{"dark read title", "#adadad", "#343434"},
+		{"dark form help", "#bcbcbc", "#2a2a2a"},
+		{"dark button label", "#ffffff", "#a9413d"},
+		{"black metadata on page", "#bcbcbc", "#000000"},
+		{"black metadata on pill", "#bcbcbc", "#2c2c2c"},
+		{"black metadata on selected row", "#bcbcbc", "#262626"},
+		{"black read title", "#adadad", "#262626"},
+		{"black form help", "#bcbcbc", "#1c1c1c"},
+		{"black button label", "#ffffff", "#a9413d"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if ratio := contrastRatio(test.foreground, test.background); ratio < 4.5 {
+				t.Errorf("contrast %s on %s = %.2f:1, want at least 4.5:1", test.foreground, test.background, ratio)
+			}
+		})
+	}
+}
+
+func contrastRatio(foreground, background string) float64 {
+	fg := relativeLuminance(foreground)
+	bg := relativeLuminance(background)
+	if fg > bg {
+		return (fg + 0.05) / (bg + 0.05)
+	}
+	return (bg + 0.05) / (fg + 0.05)
+}
+
+func relativeLuminance(color string) float64 {
+	color = strings.TrimPrefix(color, "#")
+	var channels [3]float64
+	for i := range channels {
+		value, err := strconv.ParseUint(color[i*2:i*2+2], 16, 8)
+		if err != nil {
+			panic(fmt.Sprintf("invalid test color %q: %v", color, err))
+		}
+		n := float64(value) / 255
+		if n <= 0.04045 {
+			channels[i] = n / 12.92
+		} else {
+			channels[i] = math.Pow((n+0.055)/1.055, 2.4)
+		}
+	}
+	return 0.2126*channels[0] + 0.7152*channels[1] + 0.0722*channels[2]
 }
 
 func TestReederGlyphsAreBundled(t *testing.T) {

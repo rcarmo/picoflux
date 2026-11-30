@@ -12,10 +12,15 @@
     --rc-text: #6b6a68;
     --rc-secondary: #82817f;
     --rc-meta: #8a8987;
+    --rc-meta-foreground: #575553;
+    --rc-read-title: #575553;
+    --rc-form-help: #575553;
     --rc-faint: #adacaa;
     --rc-icon: #696866;
     --rc-pill: #e4e3e1;
     --rc-accent: #c8524c;
+    --rc-button-background: #b5443f;
+    --rc-button-foreground: #fff;
     --rc-link: #403e3f;
     --rc-sheet-bg: #fbfaf9;
     --rc-success: #5c8f6b;
@@ -45,8 +50,8 @@
     --hr-border-color: var(--rc-hairline);
     --title-color: var(--rc-heading);
     --link-color: var(--rc-link);
-    --link-focus-color: var(--rc-accent);
-    --link-hover-color: var(--rc-accent);
+    --link-focus-color: var(--rc-button-background);
+    --link-hover-color: var(--rc-button-background);
     --link-visited-color: var(--rc-link);
     --header-list-border-color: var(--rc-hairline);
     --header-link-color: var(--rc-icon);
@@ -62,15 +67,15 @@
     --table-th-color: var(--rc-heading);
     --table-tr-hover-background-color: var(--rc-selected);
     --table-tr-hover-color: var(--rc-heading);
-    --button-primary-border-color: var(--rc-accent);
-    --button-primary-background: var(--rc-accent);
-    --button-primary-color: #fff;
-    --button-primary-focus-border-color: var(--rc-accent);
-    --button-primary-focus-background: var(--rc-accent);
+    --button-primary-border-color: var(--rc-button-background);
+    --button-primary-background: var(--rc-button-background);
+    --button-primary-color: var(--rc-button-foreground);
+    --button-primary-focus-border-color: var(--rc-button-background);
+    --button-primary-focus-background: var(--rc-button-background);
     --input-border: 1px solid var(--rc-hairline);
     --input-background: var(--rc-sheet-bg);
     --input-color: var(--rc-title);
-    --input-placeholder-color: var(--rc-faint);
+    --input-placeholder-color: var(--rc-meta-foreground);
     --input-focus-color: var(--rc-title);
     --input-focus-border-color: var(--rc-accent);
     --input-focus-box-shadow: 0 0 0 3px color-mix(in srgb, var(--rc-accent) 18%, transparent);
@@ -80,7 +85,7 @@
     --alert-success-color: var(--rc-success);
     --alert-success-background-color: color-mix(in srgb, var(--rc-success) 12%, var(--rc-sheet-bg));
     --alert-success-border-color: color-mix(in srgb, var(--rc-success) 35%, var(--rc-hairline));
-    --alert-error-color: var(--rc-accent);
+    --alert-error-color: var(--rc-button-background);
     --alert-error-background-color: color-mix(in srgb, var(--rc-accent) 10%, var(--rc-sheet-bg));
     --alert-error-border-color: color-mix(in srgb, var(--rc-accent) 34%, var(--rc-hairline));
     --alert-info-color: var(--rc-text);
@@ -91,17 +96,17 @@
     --panel-color: var(--rc-text);
     --pagination-link-color: var(--rc-heading);
     --pagination-border-color: var(--rc-hairline);
-    --category-color: var(--rc-meta);
+    --category-color: var(--rc-meta-foreground);
     --category-background-color: var(--rc-pill);
     --category-border-color: transparent;
-    --category-link-color: var(--rc-meta);
+    --category-link-color: var(--rc-meta-foreground);
     --category-link-hover-color: var(--rc-heading);
     --item-border-color: var(--rc-hairline);
     --item-padding: 14px;
     --item-title-link-font-weight: 560;
-    --item-status-read-title-link-color: var(--rc-secondary);
+    --item-status-read-title-link-color: var(--rc-read-title);
     --item-status-read-title-focus-color: var(--rc-title);
-    --item-meta-focus-color: var(--rc-meta);
+    --item-meta-focus-color: var(--rc-meta-foreground);
     --item-meta-li-color: var(--rc-faint);
     --current-item-border-width: 1px;
     --current-item-border-color: var(--rc-icon);
@@ -127,7 +132,7 @@
     --category-has-unread-border-style: solid;
     --category-has-unread-border-color: var(--rc-hairline);
     --keyboard-shortcuts-li-color: var(--rc-text);
-    --counter-color: var(--rc-meta);
+    --counter-color: var(--rc-meta-foreground);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -144,10 +149,15 @@
         --rc-text: #c1c1c1;
         --rc-secondary: #898989;
         --rc-meta: #818181;
+        --rc-meta-foreground: #bcbcbc;
+        --rc-read-title: #adadad;
+        --rc-form-help: #bcbcbc;
         --rc-faint: #616161;
         --rc-icon: #e2e2e2;
         --rc-pill: #3a3a3a;
         --rc-accent: #d9645d;
+        --rc-button-background: #a9413d;
+        --rc-button-foreground: #fff;
         --rc-link: #e7e7e7;
         --rc-sheet-bg: #2a2a2a;
         --rc-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
@@ -171,10 +181,15 @@
     --rc-text: #c1c1c1;
     --rc-secondary: #898989;
     --rc-meta: #818181;
+    --rc-meta-foreground: #bcbcbc;
+    --rc-read-title: #adadad;
+    --rc-form-help: #bcbcbc;
     --rc-faint: #616161;
     --rc-icon: #e2e2e2;
     --rc-pill: #3a3a3a;
     --rc-accent: #d9645d;
+    --rc-button-background: #a9413d;
+    --rc-button-foreground: #fff;
     --rc-link: #e7e7e7;
     --rc-sheet-bg: #2a2a2a;
     --rc-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
@@ -261,12 +276,22 @@ a:hover,
 .page-button:hover,
 .page-link:hover,
 button.link:hover {
-    color: var(--rc-accent);
+    color: var(--rc-button-background);
 }
 
-:is(a, button, input, select, textarea, summary):focus-visible {
-    outline: 2px solid var(--rc-accent);
-    outline-offset: 2px;
+:is(a, button, select, summary):focus-visible,
+input[type="search"]:focus-visible,
+input[type="url"]:focus-visible,
+input[type="password"]:focus-visible,
+input[type="text"]:focus-visible,
+input[type="number"]:focus-visible,
+input[type="email"]:focus-visible,
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible,
+textarea:focus-visible {
+    outline: 3px solid var(--rc-button-background);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 1px var(--rc-bg);
 }
 
 /* Header and navigation */
@@ -338,6 +363,10 @@ button.link:hover {
 
 .header ul.js-menu-show {
     padding: 0 0 8px;
+}
+
+.skip-to-content-link:focus {
+    z-index: 20;
 }
 
 .skip-to-content-link {
@@ -445,13 +474,12 @@ button.link:hover {
 }
 
 .item-status-read .item-title a {
-    color: var(--rc-secondary);
-    opacity: 0.7;
+    color: var(--rc-read-title);
 }
 
 .item-meta {
     margin-top: 7px;
-    color: var(--rc-meta);
+    color: var(--rc-meta-foreground);
     font-size: var(--rc-fs-meta);
 }
 
@@ -463,7 +491,7 @@ button.link:hover {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
-    color: var(--rc-meta);
+    color: var(--rc-meta-foreground);
     text-transform: uppercase;
     letter-spacing: 0.02em;
 }
@@ -475,7 +503,7 @@ button.link:hover {
 .item-meta a,
 .item-meta button,
 .item-meta-icons li :is(a, button) {
-    color: var(--rc-meta);
+    color: var(--rc-meta-foreground);
 }
 
 .item-meta-icons {
@@ -510,7 +538,7 @@ button.link:hover {
     border: 0;
     border-radius: 999px;
     background: var(--rc-pill);
-    color: var(--rc-meta);
+    color: var(--rc-meta-foreground);
     font-size: 11px;
     font-weight: 600;
 }
@@ -523,7 +551,7 @@ button.link:hover {
 .counter,
 .unread-counter-wrapper,
 .error-feeds-counter-wrapper {
-    color: var(--rc-meta);
+    color: var(--rc-meta-foreground);
     font-variant-numeric: tabular-nums;
 }
 
@@ -532,7 +560,7 @@ article.feed-parsing-error {
 }
 
 .parsing-error {
-    color: var(--rc-accent);
+    color: var(--rc-button-background);
 }
 
 /* Entry article */
@@ -563,7 +591,7 @@ body > .page-header.entry {
 
 .entry-meta,
 .entry-date {
-    color: var(--rc-faint);
+    color: var(--rc-meta-foreground);
     font-family: var(--rc-font);
     font-size: 12px;
     line-height: 1.4;
@@ -648,7 +676,7 @@ body > .page-header.entry {
 }
 
 .entry-content a:hover {
-    color: var(--rc-accent);
+    color: var(--rc-button-background);
 }
 
 .entry-content p {
@@ -670,7 +698,7 @@ body > .page-header.entry {
 
 .entry-content figcaption,
 .entry-enclosure-download {
-    color: var(--rc-faint);
+    color: var(--rc-meta-foreground);
     font-family: var(--rc-font);
 }
 
@@ -678,7 +706,7 @@ body > .page-header.entry {
     margin: 1.2em 0;
     padding-left: 18px;
     border-left: 3px solid var(--rc-hairline);
-    color: var(--rc-secondary);
+    color: var(--rc-meta-foreground);
 }
 
 .entry-content pre,
@@ -697,7 +725,7 @@ body > .page-header.entry {
 .entry-tags,
 .entry-external-link,
 .entry-enclosures {
-    color: var(--rc-meta);
+    color: var(--rc-meta-foreground);
     font-size: 13px;
 }
 
@@ -771,7 +799,7 @@ input[type="radio"]:focus-visible {
 
 .form-help,
 .form-label-row + .form-help {
-    color: var(--rc-meta);
+    color: var(--rc-form-help);
     font-size: 12px;
 }
 
@@ -805,9 +833,9 @@ input[type="radio"]:focus-visible {
 }
 
 .button-danger {
-    border-color: var(--rc-accent);
-    background: var(--rc-accent);
-    color: #fff;
+    border-color: var(--rc-button-background);
+    background: var(--rc-button-background);
+    color: var(--rc-button-foreground);
 }
 
 .button:disabled {
@@ -845,7 +873,7 @@ input[type="radio"]:focus-visible {
 
 .confirm,
 .confirm button {
-    color: var(--rc-accent);
+    color: var(--rc-button-background);
 }
 
 /* Tables */
@@ -882,7 +910,7 @@ tr:hover {
 .pagination {
     gap: 12px;
     margin: 12px 0;
-    color: var(--rc-meta);
+    color: var(--rc-meta-foreground);
     font-size: 14px;
 }
 
@@ -1049,7 +1077,16 @@ dialog::backdrop {
     }
 
     .item-meta-icons .icon-label {
-        display: none;
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
     }
 
     .entry header,
@@ -1083,12 +1120,21 @@ dialog::backdrop {
 }
 
 @media print {
-    :root {
+    html:root:not([data-appearance]),
+    html:root[data-appearance] {
         color-scheme: light;
         --rc-bg: #fff;
+        --rc-sidebar-bg: #fff;
+        --rc-sheet-bg: #fff;
+        --rc-selected: #fff;
+        --rc-pressed: #fff;
+        --rc-pill: #eee;
         --rc-text: #222;
         --rc-title: #111;
         --rc-heading: #000;
+        --rc-meta-foreground: #333;
+        --rc-read-title: #333;
+        --rc-form-help: #333;
     }
 
     .header,
@@ -1106,5 +1152,20 @@ dialog::backdrop {
         scroll-behavior: auto !important;
         transition-duration: 1ms !important;
         animation-duration: 1ms !important;
+    }
+
+    .toast-animate {
+        animation: rc-toast-hold 2s step-end !important;
+    }
+}
+
+@keyframes rc-toast-hold {
+    0%, 99% {
+        visibility: visible;
+        opacity: 1;
+    }
+    100% {
+        visibility: hidden;
+        opacity: 0;
     }
 }

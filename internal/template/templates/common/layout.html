@@ -7,7 +7,7 @@
     <title>{{template "title" .}} - picoflux</title>
 
     <meta name="apple-mobile-web-app-title" content="picoflux">
-    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    {{ if eq .theme "reeder" }}<meta name="apple-mobile-web-app-status-bar-style" content="default">{{ end }}
     <meta name="googlebot" content="notranslate">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="referrer" content="no-referrer">
