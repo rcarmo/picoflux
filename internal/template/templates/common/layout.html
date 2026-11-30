@@ -56,6 +56,8 @@
         data-mark-as-read-on-view="{{ if .user.MarkReadOnView }}true{{ else }}false{{ end }}"
     {{ end }}>
 
+    <div class="icon-sprite" aria-hidden="true">{{ iconSprite }}</div>
+
     {{ if .user }}
     <a class="skip-to-content-link" href="#main">{{ t "skip_to_content" }}</a>
     <header class="header">
@@ -186,11 +188,11 @@
         </div>
     </dialog>
 
-    <template id="icon-read">{{ icon "read" }}</template>
-    <template id="icon-unread">{{ icon "unread" }}</template>
-    <template id="icon-star">{{ icon "star" }}</template>
-    <template id="icon-unstar">{{ icon "unstar" }}</template>
-    <template id="icon-save">{{ icon "save" }}</template>
+    <template id="icon-template-read">{{ icon "read" }}</template>
+    <template id="icon-template-unread">{{ icon "unread" }}</template>
+    <template id="icon-template-star">{{ icon "star" }}</template>
+    <template id="icon-template-unstar">{{ icon "unstar" }}</template>
+    <template id="icon-template-save">{{ icon "save" }}</template>
 </body>
 </html>
 {{ end }}

@@ -7,7 +7,36 @@ import (
 	"bytes"
 	"sync"
 	"testing"
+
+	"miniflux.app/v2/internal/config"
+	"miniflux.app/v2/internal/ui/static"
 )
+
+func TestRenderIncludesLocalIconSprite(t *testing.T) {
+	previousOptions, previousBundles := config.Opts, static.BinaryBundles
+	config.Opts = config.NewConfigOptions()
+	t.Cleanup(func() {
+		config.Opts = previousOptions
+		static.BinaryBundles = previousBundles
+	})
+	if err := static.GenerateBinaryBundles(); err != nil {
+		t.Fatal(err)
+	}
+
+	engine := NewEngine("/reader")
+	engine.ParseTemplates()
+	page := engine.Render("login.html", map[string]any{"language": "en_US", "theme": "eink"})
+	if bytes.Count(page, []byte(`id="icon-star"`)) != 1 {
+		t.Fatal("expected exactly one star symbol ID in the document")
+	}
+	if !bytes.Contains(page, []byte(`<template id="icon-template-star">`)) ||
+		!bytes.Contains(page, []byte(`href="#icon-star" xlink:href="#icon-star"`)) {
+		t.Fatal("expected the star button template to reference the local sprite")
+	}
+	if bytes.Contains(page, []byte(`sprite.svg#`)) {
+		t.Fatal("button icons must not reference an external SVG")
+	}
+}
 
 // TestRenderConcurrency renders the same template concurrently in different
 // languages. Because Render binds per-request, language-specific functions

@@ -173,7 +173,7 @@ function createIconLabelElement(labelText) {
  * @param {string} labelText - The text to display in the label.
  */
 function setIconAndLabelElement(parentElement, iconName, labelText) {
-    const iconElement = document.querySelector(`template#icon-${iconName}`);
+    const iconElement = document.getElementById(`icon-template-${iconName}`);
     if (iconElement) {
         const iconClone = iconElement.content.cloneNode(true);
         parentElement.textContent = ""; // Clear existing content
