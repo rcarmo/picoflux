@@ -19,8 +19,13 @@ mkdir -p "$run"
 echo "Profiles: $run"
 { git rev-parse HEAD; go version; printf "packages=%s flags=%s heap_sampling=%s\n" "${TEST_PACKAGES:-./...}" "$*" "${MEMPROFILE_RATE:-1}"; } > "$run/metadata.txt"
 packages=${TEST_PACKAGES:-./...}
+package_list=$(go list -f '{{.ImportPath}} {{if or .TestGoFiles .XTestGoFiles}}test{{else}}skip{{end}}' $packages) || exit 1
 rc=0
-for pkg in $(go list $packages); do
+while read -r pkg kind; do
+  if [[ "$kind" == skip ]]; then
+    echo "$pkg: no tests; no profiles expected"
+    continue
+  fi
   dir="$run/${pkg//\//_}"
   mkdir -p "$dir"
   if go test -count=1 -cpuprofile="$dir/cpu.pprof" -memprofile="$dir/heap.pprof" -memprofilerate=${MEMPROFILE_RATE:-1} -o "$dir/test.bin" "$@" "$pkg" >"$dir/test.log" 2>&1; then
@@ -37,11 +42,9 @@ for pkg in $(go list $packages); do
       if [[ "$mode" == cpu ]]; then profile="$dir/cpu.pprof"; args=(); fi
       go tool pprof -top -cum "${args[@]}" "$dir/test.bin" "$profile" >"$dir/$mode.txt" 2>&1 || rc=1
     done
-  elif grep -q '\[no test files\]' "$dir/test.log"; then
-    echo "$pkg: no tests; no profiles expected"
   else
     echo "MISSING PROFILES: $pkg" >&2
     rc=1
   fi
-done
+done <<< "$package_list"
 exit "$rc"
