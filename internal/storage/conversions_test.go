@@ -223,3 +223,27 @@ func TestCategoryReplaceByName(t *testing.T) {
 		t.Errorf("feed should be reassigned to 'All', got %q", movedFeed.Category.Title)
 	}
 }
+
+func TestCategoryByTitleCaseInsensitiveSQLite(t *testing.T) {
+	store := newTestStore(t)
+	other := createTestUser(t, store, "other")
+	user := createTestUser(t, store, "reader")
+	create := func(userID int64, title string) int64 {
+		t.Helper()
+		category, err := store.CreateCategory(userID, &model.CategoryCreationRequest{Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return category.ID
+	}
+	// A case-insensitive match from another user must not take precedence.
+	create(other.ID, "NEWS")
+	oldest := create(user.ID, "News")
+	exact := create(user.ID, "news")
+	for title, want := range map[string]int64{"NEWS": oldest, "News": oldest, "news": exact} {
+		category, err := store.CategoryByTitle(user.ID, title)
+		if err != nil || category == nil || category.ID != want {
+			t.Errorf("lookup %q: got %+v, %v; want category %d", title, category, err, want)
+		}
+	}
+}
