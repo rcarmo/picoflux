@@ -14,6 +14,7 @@
     let sourceController = null;
     let sourceRefreshTimer = 0;
     let renderedURL = location.pathname + location.search;
+    let loadingTimer = 0;
 
     const paneNames = ["sources", "list", "article"];
     const pane = (name, scope = document) => scope.querySelector(`[data-pane="${name}"]`);
@@ -36,28 +37,51 @@
     function restoreScroll(url = currentURL()) {
         try {
             const positions = JSON.parse(sessionStorage.getItem(scrollPrefix + url) || "{}");
-            requestAnimationFrame(() => {
+            requestAnimationFrame(() => requestAnimationFrame(() => {
                 for (const name of paneNames) {
                     const element = scrollPane(name);
                     if (element && Number.isFinite(positions[name])) element.scrollTop = positions[name];
                 }
-            });
+            }));
         } catch (_) { /* corrupt or unavailable */ }
     }
 
+    function syncListPane(current, next) {
+        const currentContent = current.querySelector(".rc-pull-content");
+        const nextContent = next.querySelector(".rc-pull-content");
+        if (!currentContent || !nextContent) return false;
+        const currentRows = [...currentContent.querySelectorAll(".rc-row")];
+        const nextRows = [...nextContent.querySelectorAll(".rc-row")];
+        if (currentRows.length !== nextRows.length || currentRows.some((row, i) => row.dataset.entryId !== nextRows[i].dataset.entryId)) return false;
+        const readState = [];
+        for (let i = 0; i < currentRows.length; i++) {
+            const row = currentRows[i], incoming = nextRows[i];
+            readState.push([row, incoming.className]);
+            const currentLink = row.querySelector(".rc-row-inner"), incomingLink = incoming.querySelector(".rc-row-inner");
+            if (currentLink && incomingLink && currentLink.innerHTML !== incomingLink.innerHTML) currentLink.replaceChildren(...[...incomingLink.childNodes].map(node => node.cloneNode(true)));
+        }
+        for (const [row, className] of readState) row.className = className;
+        const stableParts = [".rc-large-title", ".rc-pagination"];
+        for (const selector of stableParts) {
+            const oldPart = current.querySelector(selector), newPart = next.querySelector(selector);
+            if (oldPart && newPart && oldPart.innerHTML !== newPart.innerHTML) oldPart.replaceWith(newPart.cloneNode(true));
+        }
+        return true;
+    }
+
     function applyDocument(doc, url, mode = "push") {
-        if (!doc.querySelector(".rc[data-view]")) throw new Error("not a Reeder response");
         const nextRoot = doc.querySelector(".rc[data-view]");
+        if (!nextRoot) throw new Error("not a Reeder response");
         saveScroll(renderedURL);
         const responsePanes = nextRoot.dataset.panes === "all" ? paneNames : nextRoot.dataset.panes?.split(",").filter(name => paneNames.includes(name)) || paneNames;
         for (const name of responsePanes) {
             const current = pane(name);
             const next = pane(name, doc);
             if (!current || !next) throw new Error("missing pane");
+            if (name === "list" && syncListPane(current, next)) continue;
             if (current.innerHTML !== next.innerHTML) current.replaceWith(next);
         }
         root.dataset.view = nextRoot.dataset.view;
-        root.dataset.layout = nextRoot.dataset.layout || "auto";
         document.title = doc.title;
         if (mode === "push" && currentURL() !== url) history.pushState({reeder: true}, "", url);
         if (mode === "replace") history.replaceState({reeder: true}, "", url);
@@ -67,18 +91,20 @@
         restoreScroll(url);
     }
 
+    function finishLoading() {
+        clearTimeout(loadingTimer);
+        loadingTimer = 0;
+        requestAnimationFrame(() => root.classList.remove("rc-loading"));
+    }
+
     async function fetchDocument(url, options = {}, channel = "navigation") {
         const holder = channel === "source" ? {get: () => sourceController, set: value => sourceController = value} : channel === "mutation" ? {get: () => mutationController, set: value => mutationController = value} : {get: () => navigationController, set: value => navigationController = value};
         holder.get()?.abort();
         holder.set(new AbortController());
-        root.classList.add("rc-loading");
-        try {
-            const response = await fetch(url, {credentials: "same-origin", signal: holder.get().signal, ...options});
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            return response;
-        } finally {
-            root.classList.remove("rc-loading");
-        }
+        if (channel === "navigation") loadingTimer = setTimeout(() => root.classList.add("rc-loading"), 120);
+        const response = await fetch(url, {credentials: "same-origin", signal: holder.get().signal, ...options});
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response;
     }
 
     async function navigate(url, mode = "push") {
@@ -89,8 +115,12 @@
             const panes = target.pathname.endsWith("/sources") ? "all" : "list,article";
             const response = await fetchDocument(target.href, {headers: {"X-Reeder-Panes": panes}});
             if (response.redirected && new URL(response.url).pathname === "/") throw new Error("authentication redirect");
-            applyDocument(parseDocument(await response.text()), target.pathname + target.search, mode);
+            const doc = parseDocument(await response.text());
+            await new Promise(requestAnimationFrame);
+            applyDocument(doc, target.pathname + target.search, mode);
+            finishLoading();
         } catch (error) {
+            finishLoading();
             if (error.name !== "AbortError") location.assign(target.href);
         }
     }
@@ -544,7 +574,7 @@
             if (right !== "none") { const behind = document.createElement("span"); behind.className = "rc-swipe left"; behind.dataset.action = right; behind.textContent = right === "read" ? "Read" : right === "star" ? "Star" : right === "save" ? "Later" : "Open"; row.prepend(behind); }
             if (left !== "none") { const behind = document.createElement("span"); behind.className = "rc-swipe right"; behind.dataset.action = left; behind.textContent = left === "read" ? "Read" : left === "star" ? "Star" : left === "save" ? "Later" : "Open"; row.append(behind); }
 
-            let gesture = null, longPress;
+            let gesture = null, longPress, swipeFrame = 0, pendingSwipe = null;
             row.addEventListener("pointerdown", event => {
                 if (event.button !== 0 || event.target.closest("input,button,select")) return;
                 const fromEdge = event.clientX - root.getBoundingClientRect().left < 20;
@@ -561,15 +591,27 @@
                 }
                 if (gesture.fromEdge || Math.abs(dy) > Math.abs(dx)) return;
                 event.preventDefault(); gesture.dx = dx;
-                const side = dx > 0 ? "left" : "right"; const background = row.querySelector(`.rc-swipe.${side}`);
-                const signed = background ? Math.sign(dx) * (Math.abs(dx) > 120 ? 120 + (Math.abs(dx)-120)*.3 : Math.abs(dx)) : dx*.15;
-                row.querySelector(".rc-row-inner").style.transform = `translateX(${signed}px)`;
-                row.classList.toggle("swiping-right",dx>0); row.classList.toggle("swiping-left",dx<0);
-                const armed = Boolean(background) && Math.abs(dx) >= 80;
-                if (armed && !row.classList.contains("armed")) haptic(); row.classList.toggle("armed", armed);
+                pendingSwipe = {dx, pointer: event.pointerType};
+                if (swipeFrame) return;
+                swipeFrame = requestAnimationFrame(() => {
+                    swipeFrame = 0;
+                    const move = pendingSwipe;
+                    pendingSwipe = null;
+                    if (!move || !gesture) return;
+                    const side = move.dx > 0 ? "left" : "right";
+                    const background = row.querySelector(`.rc-swipe.${side}`);
+                    const signed = background ? Math.sign(move.dx) * (Math.abs(move.dx) > 120 ? 120 + (Math.abs(move.dx)-120)*.3 : Math.abs(move.dx)) : move.dx*.15;
+                    row.querySelector(".rc-row-inner").style.transform = `translateX(${signed}px)`;
+                    row.classList.toggle("swiping-right",move.dx>0);
+                    row.classList.toggle("swiping-left",move.dx<0);
+                    const armed = Boolean(background) && Math.abs(move.dx) >= 80;
+                    if (armed && !row.classList.contains("armed")) haptic();
+                    row.classList.toggle("armed", armed);
+                });
             });
             const finish = event => {
                 clearTimeout(longPress);
+                window.cancelAnimationFrame(swipeFrame); swipeFrame = 0; pendingSwipe = null;
                 if (!gesture || gesture.pointerId !== event.pointerId) return;
                 const background = row.querySelector(`.rc-swipe.${gesture.dx > 0 ? "left" : "right"}`);
                 const armed = row.classList.contains("armed"); row.querySelector(".rc-row-inner").style.transform = "";
@@ -579,7 +621,7 @@
                 if (gesture.menu) setTimeout(() => document.querySelector(".rc-sheet [role=menuitem]")?.focus(), 50);
                 gesture = null;
             };
-            row.addEventListener("pointerup", finish); row.addEventListener("pointercancel", event => { clearTimeout(longPress); if(gesture?.pointerId===event.pointerId){row.querySelector(".rc-row-inner").style.transform="";row.classList.remove("armed","swiping-right","swiping-left");gesture=null;} });
+            row.addEventListener("pointerup", finish); row.addEventListener("pointercancel", event => { clearTimeout(longPress); window.cancelAnimationFrame(swipeFrame); pendingSwipe=null; if(gesture?.pointerId===event.pointerId){row.querySelector(".rc-row-inner").style.transform="";row.classList.remove("armed","swiping-right","swiping-left");gesture=null;} });
             row.addEventListener("dragstart", event => { if (gesture?.moved) event.preventDefault(); });
             row.addEventListener("contextmenu", event => { event.preventDefault(); showRowMenu(row,{x:event.clientX,y:event.clientY}); });
         });
@@ -588,7 +630,20 @@
     function attachPull(scroll, kind) {
         if (!scroll || boundPulls.has(scroll)) return;
         boundPulls.add(scroll);
-        let gesture = null;
+        let gesture = null, pullFrame = 0, lastPullLabel = "";
+        const paintPull = dy => {
+            const armed = Math.min(100, Math.abs(dy)*.5) >= 64;
+            const label = armed ? (dy > 0 ? "Release to refresh / previous" : "Release to continue") : (dy > 0 ? "Pull to refresh / previous" : "Pull to continue");
+            if (pullFrame) return;
+            pullFrame = requestAnimationFrame(() => {
+                pullFrame = 0;
+                let indicator = scroll.querySelector(".rc-pull-indicator");
+                if (!indicator) { indicator=document.createElement("div");indicator.className="rc-pull-indicator";scroll.prepend(indicator); }
+                indicator.classList.toggle("armed", armed);
+                if (lastPullLabel !== label) indicator.textContent = label;
+                lastPullLabel = label;
+            });
+        };
         scroll.addEventListener("touchstart", event => {
             if (event.touches.length !== 1 || event.target.closest("button,input,select")) return;
             gesture = {x:event.touches[0].clientX,y:event.touches[0].clientY,top:scroll.scrollTop<=1,bottom:scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-2,dy:0,startScroll:scroll.scrollTop,cancelled:false};
@@ -607,10 +662,7 @@
             const valid = (gesture.top && dy > 24) || (gesture.bottom && dy < -24);
             if (!valid) return;
             event.preventDefault();
-            const distance = Math.min(100, Math.abs(dy)*.5);
-            let indicator = scroll.querySelector(".rc-pull-indicator");
-            if (!indicator) { indicator=document.createElement("div");indicator.className="rc-pull-indicator";scroll.prepend(indicator); }
-            indicator.classList.toggle("armed",distance>=64);indicator.textContent = distance>=64 ? (dy>0 ? "Release to refresh / previous" : "Release to continue") : (dy>0 ? "Pull to refresh / previous" : "Pull to continue");
+            paintPull(dy);
         }, {passive:false});
         scroll.addEventListener("pointermove", event => {
             if (!gesture || event.pointerType !== "touch" || gesture.pointerId !== event.pointerId) return;
@@ -622,10 +674,7 @@
             const valid = (gesture.top && dy > 24) || (gesture.bottom && dy < -24);
             if (!valid) return;
             if (event.pointerType === "touch") { event.preventDefault(); }
-            const distance = Math.min(100, Math.abs(dy)*.5);
-            let indicator = scroll.querySelector(".rc-pull-indicator");
-            if (!indicator) { indicator=document.createElement("div");indicator.className="rc-pull-indicator";scroll.prepend(indicator); }
-            indicator.classList.toggle("armed",distance>=64);indicator.textContent = distance>=64 ? (dy>0 ? "Release to refresh / previous" : "Release to continue") : (dy>0 ? "Pull to refresh / previous" : "Pull to continue");
+            paintPull(dy);
         }, {passive:false});
         scroll.addEventListener("pointerup", event => {
             if (!gesture || event.pointerType !== "touch" || gesture.pointerId !== event.pointerId) return;
@@ -690,7 +739,9 @@
         applySettings(); attachRows(scope); addFocusButton(); applyFocus();
         attachPull(document.querySelector("[data-pane=list] .rc-scroll"),"list");
         attachPull(document.querySelector("[data-pane=article] .rc-scroll"),"article");
-        observeReadOnScroll();
+        const initObserver = () => observeReadOnScroll();
+        if (window.requestIdleCallback && settings.markOnScroll) window.requestIdleCallback(initObserver, {timeout:500});
+        else initObserver();
     }
 
     document.addEventListener("click", event => {
