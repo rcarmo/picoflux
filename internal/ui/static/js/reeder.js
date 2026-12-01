@@ -264,10 +264,7 @@
             retainedListReconcileAttempts = Math.max(retainedListReconcileAttempts, write.unknown ? 3 : 1);
         }
         if (retainedListPendingWrites === 0 && retainedListReconcileAfterWrites && root.dataset.view === "list") {
-            const attempts = retainedListReconcileAttempts;
-            retainedListReconcileAfterWrites = false;
-            retainedListReconcileAttempts = 1;
-            scheduleRetainedReconciliation(navigationGeneration, retainedListURL || renderedURL, attempts);
+            scheduleRetainedReconciliation(navigationGeneration, retainedListURL || renderedURL, retainedListReconcileAttempts);
         }
     }
 
@@ -546,6 +543,7 @@
                     listWrite = null;
                 }
                 await navigate(target, "replace");
+                if (currentURL() === target && root.dataset.view === "list") refreshSources(target);
                 window.dispatchEvent(new CustomEvent("picoflux:reeder:mark-all-complete"));
                 return;
             }

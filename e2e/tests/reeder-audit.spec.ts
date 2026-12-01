@@ -30,6 +30,26 @@ async function setup(page: Page) {
   return subscribedURL;
 }
 
+async function setEntryStarred(page: Page, id: number, wanted: boolean) {
+  const csrf = await page.locator("body").getAttribute("data-csrf-token") || "";
+  let response = await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":csrf, "Content-Type":"application/json"}, data:{}});
+  let state = await response.json();
+  if (state.starred !== wanted) {
+    response = await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":csrf, "Content-Type":"application/json"}, data:{}});
+    state = await response.json();
+  }
+  expect(state.starred).toBe(wanted);
+}
+
+async function uniqueFeedRows(page: Page) {
+  const feedURL = await setup(page);
+  const feedAllURL = feedURL.replace("/entries", "/entries/all");
+  await page.goto(feedAllURL);
+  const rows = page.locator(".rc-row");
+  await expect(rows.first()).toBeVisible();
+  return rows;
+}
+
 async function touch(page: Page, selector: string, startY: number, endY: number) {
   const box = await page.locator(selector).boundingBox();
   if (!box) throw new Error("missing touch target");
@@ -208,15 +228,14 @@ test.describe("audit regressions", () => {
   });
 
   test("direct article write reconciles a newly committed cross-scope list", async ({ page }) => {
-    await setup(page);
-    await page.goto("/entries/all");
-    const row = page.locator(".rc-row").first();
+    const rows = await uniqueFeedRows(page);
+    const row = rows.first();
     const id = Number(await row.getAttribute("data-entry-id"));
     const article = await row.locator(".rc-row-inner").getAttribute("href");
     if (!article) throw new Error("article URL missing");
-    if ((await row.locator(".rc-row-time").textContent())?.includes("★")) {
-      await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
-    }
+    await setEntryStarred(page, id, false);
+    await page.goto("/starred");
+    const initialBadge = Number((await page.locator(".rc-source-list .rc-src.smart .rc-count").textContent())?.trim());
     await page.goto(article);
 
     let release!: () => void;
@@ -234,19 +253,19 @@ test.describe("audit regressions", () => {
     await expect(page).toHaveURL("/starred");
     release();
     await expect(page.locator(`.rc-row[data-entry-id="${id}"]`)).toHaveCount(1);
-    await expect(page.locator(".rc-source-list .rc-src.smart .rc-count")).toHaveText("1");
+    await expect(page.locator(".rc-source-list .rc-src.smart .rc-count")).toHaveText(String(initialBadge + 1));
+    expect(await serverListContains(page, "/starred", id)).toBe(true);
   });
 
   test("write settlement invalidates an already-started cross-scope navigation", async ({ page }) => {
-    await setup(page);
-    await page.goto("/entries/all");
-    const row = page.locator(".rc-row").first();
+    const rows = await uniqueFeedRows(page);
+    const row = rows.first();
     const id = Number(await row.getAttribute("data-entry-id"));
     const article = await row.locator(".rc-row-inner").getAttribute("href");
     if (!article) throw new Error("article URL missing");
-    if ((await row.locator(".rc-row-time").textContent())?.includes("★")) {
-      await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
-    }
+    await setEntryStarred(page, id, false);
+    await page.goto("/starred");
+    const initialBadge = Number((await page.locator(".rc-source-list .rc-src.smart .rc-count").textContent())?.trim());
     await page.goto(article);
 
     let postRelease!: () => void;
@@ -282,7 +301,82 @@ test.describe("audit regressions", () => {
     listRelease();
     await expect(page).toHaveURL("/starred");
     await expect(page.locator(`.rc-row[data-entry-id="${id}"]`)).toHaveCount(1);
-    await expect(page.locator(".rc-source-list .rc-src.smart .rc-count")).toHaveText("1");
+    await expect(page.locator(".rc-source-list .rc-src.smart .rc-count")).toHaveText(String(initialBadge + 1));
+    expect(await serverListContains(page, "/starred", id)).toBe(true);
+  });
+
+  test("newer same-view write retries a superseded corrective list", async ({ page }) => {
+    const feedURL = await setup(page);
+    const feedAllURL = feedURL.replace("/entries", "/entries/all");
+    await page.goto(feedAllURL);
+    const rows = page.locator(".rc-row");
+    expect(await rows.count()).toBeGreaterThan(1);
+    const a = Number(await rows.nth(0).getAttribute("data-entry-id"));
+    const b = Number(await rows.nth(1).getAttribute("data-entry-id"));
+    const articleA = await rows.nth(0).locator(".rc-row-inner").getAttribute("href");
+    if (!articleA || !a || !b || a === b) throw new Error(`invalid feed fixture rows a=${a} b=${b}`);
+    await setEntryStarred(page, a, false);
+    await setEntryStarred(page, b, true);
+    await page.goto("/starred");
+    await expect(page.locator(`.rc-row[data-entry-id="${a}"]`)).toHaveCount(0);
+    await expect(page.locator(`.rc-row[data-entry-id="${b}"]`)).toHaveCount(1);
+    const initialBadge = Number((await page.locator(".rc-source-list .rc-src.smart .rc-count").textContent())?.trim());
+    expect(initialBadge).toBeGreaterThan(0);
+    await page.goto(articleA);
+    await expect(page.locator(`.rc-article form[action$="/entry/star/${a}"]`)).toHaveCount(1);
+
+    let releaseA!: () => void;
+    const gateA = new Promise<void>(resolve => releaseA = resolve);
+    let startedA!: () => void;
+    const startedAGate = new Promise<void>(resolve => startedA = resolve);
+    await page.route(`**/entry/star/${a}`, async route => {
+      startedA();
+      await gateA;
+      try { await route.continue(); } catch {}
+    });
+    await page.keyboard.press("s");
+    await startedAGate;
+    void page.evaluate(() => { void (window as any).picofluxReederNavigate("/starred"); });
+    await expect(page.locator(`.rc-row[data-entry-id="${b}"]`)).toHaveCount(1);
+
+    let correctiveReleased = false;
+    let correctiveCaptured!: () => void;
+    const correctiveCapturedGate = new Promise<void>(resolve => correctiveCaptured = resolve);
+    let releaseCorrective!: () => void;
+    const correctiveGate = new Promise<void>(resolve => releaseCorrective = resolve);
+    let heldCorrective = false;
+    let correctiveRequests = 0;
+    await page.route("**/starred", async route => {
+      if (route.request().headers()["x-reeder-panes"] !== "list") return route.continue();
+      correctiveRequests++;
+      if (heldCorrective) return route.continue();
+      heldCorrective = true;
+      const response = await route.fetch();
+      correctiveCaptured();
+      await correctiveGate;
+      correctiveReleased = true;
+      await route.fulfill({response});
+    });
+    releaseA();
+    await correctiveCapturedGate;
+
+    const bRow = page.locator(`.rc-row[data-entry-id="${b}"]`);
+    await bRow.evaluate(row => {
+      document.querySelectorAll(".rc-row.selected").forEach(item => item.classList.remove("selected"));
+      row.classList.add("selected");
+    });
+    const unstarB = page.waitForResponse(response => response.url().endsWith(`/entry/star/${b}`) && response.status() === 200);
+    await page.keyboard.press("s");
+    await unstarB;
+    await expect(bRow).toHaveCount(0);
+    releaseCorrective();
+    await expect.poll(() => correctiveReleased).toBe(true);
+    await expect.poll(() => correctiveRequests, {timeout:5000}).toBeGreaterThanOrEqual(2);
+    await expect(page.locator(`.rc-row[data-entry-id="${a}"]`)).toHaveCount(1);
+    await expect(page.locator(`.rc-row[data-entry-id="${b}"]`)).toHaveCount(0);
+    await expect(page.locator(".rc-source-list .rc-src.smart .rc-count")).toHaveText(String(initialBadge));
+    expect(await serverListContains(page, "/starred", a)).toBe(true);
+    expect(await serverListContains(page, "/starred", b)).toBe(false);
   });
 
   test("pre-mutation retained payload cannot erase an acknowledged star", async ({ page }) => {
@@ -799,6 +893,7 @@ test.describe("audit regressions", () => {
       await expect(page).toHaveURL("/unread");
       await expect(page.locator(".rc")).toHaveAttribute("data-view", "list");
       await expect(page.locator(".rc-row")).toHaveCount(0);
+      await expect(page.locator(".rc-source-list .rc-src.smart .rc-count")).toHaveText("0");
       expect(listDownloads).toBe(1);
       const fresh = await page.request.get("/unread");
       expect(await fresh.text()).not.toContain('class="rc-row');
