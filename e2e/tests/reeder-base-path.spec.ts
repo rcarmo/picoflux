@@ -44,6 +44,14 @@ test.describe("non-root Reeder BASE_URL", () => {
     await expect(page).toHaveURL(baseURL + basePath + "/unread");
     await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "unread");
 
+    const categoryHref = await page.locator(".rc-source-list .rc-src[href*='/category/']").first().getAttribute("href");
+    if (!categoryHref) throw new Error("category URL missing");
+    await page.goto(baseURL + categoryHref);
+    const categoryRefresh = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/category/1/entries/refresh"));
+    await page.keyboard.press("R");
+    expect((await categoryRefresh).status()).toBeLessThan(400);
+    await prefixed(page, "/unread");
+
     const tagEntry = page.locator(".rc-row").first();
     await tagEntry.locator(".rc-row-inner").click();
     await expect(page).toHaveURL(new RegExp(`${basePath}/unread/entry/\\d+$`));
@@ -121,6 +129,10 @@ test("root Reeder routes still use the app helpers", async ({ page }) => {
   await page.locator(".rc-filter [data-filter=starred]").click();
   await expect(page).toHaveURL(baseURL + "/starred");
   await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "starred");
+  await page.goto("/category/1/entries");
+  const categoryRefresh = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/category/1/entries/refresh"));
+  await page.keyboard.press("R");
+  expect((await categoryRefresh).status()).toBeLessThan(400);
   await page.keyboard.press("u");
   await expect(page).toHaveURL(baseURL + "/sources");
 });

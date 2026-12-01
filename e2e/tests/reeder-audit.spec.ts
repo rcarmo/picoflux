@@ -202,7 +202,8 @@ test.describe("audit regressions", () => {
     await page.locator(".rc-article form[action*='/entry/star/']").evaluate((form: HTMLFormElement) => form.requestSubmit());
     await acceptedGate;
     await page.waitForTimeout(100);
-    await page.goBack();
+    void page.goBack();
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "list");
     await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
   });
 

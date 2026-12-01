@@ -1085,7 +1085,7 @@
         const state = sourceStateForURL(renderedURL);
         let url = "/feeds/refresh";
         if (state.scope.startsWith("feed:")) url=`/feed/${state.scope.slice(5)}/refresh`;
-        else if (state.scope.startsWith("category:")) url=`/category/${state.scope.slice(9)}/refresh`;
+        else if (state.scope.startsWith("category:")) url=`/category/${state.scope.slice(9)}/entries/refresh`;
         fetch(withBasePath(url),{method:"POST",headers:{"X-Csrf-Token":csrf()}}).then(r=>{if(!r.ok)throw Error(`HTTP ${r.status}`);if(isCurrent())return window.picofluxReederNavigate(location.href,"replace")}).then(()=>{if(isCurrent())toast("Up to date")},e=>{if(isCurrent())toast(e.message)});
     }
 
