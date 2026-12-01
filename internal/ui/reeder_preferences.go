@@ -19,33 +19,36 @@ func (h *handler) updateReederPreferences(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	changed := false
+	var entryDirection *string
+	var markReadOnView *bool
 	if raw := r.FormValue("entry_direction"); raw != "" {
 		if !slices.Contains([]string{"asc", "desc"}, raw) {
 			response.JSONBadRequest(w, r, fmt.Errorf("invalid Reeder preference value"))
 			return
 		}
 		user.EntryDirection = raw
-		changed = true
+		entryDirection = &raw
 	}
 	if raw := r.FormValue("mark_read_on_view"); raw != "" {
 		switch raw {
 		case "on":
 			user.MarkReadOnView = true
-			changed = true
+			markReadOnView = new(bool)
+			*markReadOnView = true
 		case "off":
 			user.MarkReadOnView = false
-			changed = true
+			markReadOnView = new(bool)
+			*markReadOnView = false
 		default:
 			response.JSONBadRequest(w, r, fmt.Errorf("invalid Reeder preference value"))
 			return
 		}
 	}
-	if !changed {
+	if entryDirection == nil && markReadOnView == nil {
 		response.JSONBadRequest(w, r, fmt.Errorf("no Reeder preferences supplied"))
 		return
 	}
-	if err := h.store.UpdateUser(user); err != nil {
+	if err := h.store.UpdateReederPreferences(user.ID, entryDirection, markReadOnView); err != nil {
 		response.JSONServerError(w, r, err)
 		return
 	}

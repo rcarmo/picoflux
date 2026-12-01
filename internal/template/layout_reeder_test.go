@@ -37,14 +37,14 @@ func TestReederAppearanceHookIsThemeGatedAndNonced(t *testing.T) {
 	}
 
 	reeder := render("reeder")
-	if !strings.Contains(reeder, `localStorage.getItem("picoflux:reeder:appearance")`) {
+	if !strings.Contains(reeder, `localStorage.getItem("picoflux:reeder:settings")`) {
 		t.Fatal("Reeder render is missing the per-device appearance hook")
 	}
 	if !strings.Contains(reeder, `meta name="apple-mobile-web-app-status-bar-style" content="default"`) {
 		t.Fatal("Reeder render is missing the iOS status-bar metadata")
 	}
 
-	scriptPattern := regexp.MustCompile(`(?s)<script nonce="([^"]+)">\s*\(\(\) => \{.*?picoflux:reeder:appearance.*?</script>`)
+	scriptPattern := regexp.MustCompile(`(?s)<script nonce="([^"]+)">\s*\(\(\) => \{.*?picoflux:reeder:settings.*?</script>`)
 	match := scriptPattern.FindStringSubmatch(reeder)
 	if len(match) != 2 {
 		t.Fatal("Reeder appearance hook script does not have a nonce")
@@ -55,7 +55,7 @@ func TestReederAppearanceHookIsThemeGatedAndNonced(t *testing.T) {
 	}
 
 	other := render("system_serif")
-	if strings.Contains(other, "picoflux:reeder:appearance") {
+	if strings.Contains(other, "picoflux:reeder:settings") {
 		t.Fatal("non-Reeder render unexpectedly includes the Reeder appearance hook")
 	}
 	if strings.Contains(other, `apple-mobile-web-app-status-bar-style`) {

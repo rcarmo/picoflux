@@ -237,7 +237,8 @@
     const settingsKey = "picoflux:reeder:settings";
     const defaults = {
         swipeRight: "read", swipeLeft: "star", pullMarkAll: true, pullNav: true,
-        appearance: "auto", layout: "auto", selStyle: "modern", grayFav: false, systemSize: false, size: "L", scale: 1, thumbs: "medium", favicons: true, excerpt: true, dimRead: true, group: true, swipeRight: "read", swipeLeft: "star", pullMarkAll: true, pullNav: true, askBefore: true, openNext: true, markAllPos: "left", markOnScroll: false, focus: false, articleFont: "system", justify: false, coloredLinks: false,
+        appearance: "auto", layout: "auto", selStyle: "modern", grayFav: false, systemSize: false, size: "L", scale: 1, thumbs: "medium", favicons: true, excerpt: true, dimRead: true, group: true, askBefore: true, openNext: true, markAllPos: "left", markOnScroll: false, focus: false, articleFont: "system", justify: false, coloredLinks: false,
+        entryDirection: document.body.dataset.reederEntryDirection || "desc", markReadOnView: document.body.dataset.markAsReadOnView === "true",
     };
     let settings;
     try { settings = {...defaults, ...JSON.parse(localStorage.getItem(settingsKey) || "{}")}; }
@@ -377,7 +378,7 @@
     }
 
     function showListSettings() {
-        const sheet=openOverlay("dialog");sheet.classList.add("rc-settings-sheet");sheet.setAttribute("aria-modal","true");
+        const sheet=openOverlay("dialog");sheet.classList.add("rc-settings-sheet");sheet.setAttribute("aria-modal","true");sheet.setAttribute("aria-label","Reeder settings");
         const heading=document.createElement("h2");heading.textContent="Display";sheet.append(heading);
         const fields=[
             selectControl("List selection style","selStyle",[["modern","Modern"],["classic","Classic"]]),
@@ -414,7 +415,7 @@
     }
 
     function showArticleSettings() {
-        const sheet=openOverlay("dialog");sheet.classList.add("rc-settings-sheet");sheet.setAttribute("aria-modal","true");
+        const sheet=openOverlay("dialog");sheet.classList.add("rc-settings-sheet");sheet.setAttribute("aria-modal","true");sheet.setAttribute("aria-label","Reeder settings");
         const heading=document.createElement("h2");heading.textContent="Article";sheet.append(heading);
         const group=document.createElement("div");group.className="rc-group";group.append(
             selectControl("Font","articleFont",[["system","System"],["serif","Serif"],["rounded","Rounded"],["mono","Monospace"]]),
@@ -591,11 +592,13 @@
         let gesture = null;
         scroll.addEventListener("touchstart", event => {
             if (event.touches.length !== 1 || event.target.closest("button,input,select")) return;
-            gesture = {x:event.touches[0].clientX,y:event.touches[0].clientY,top:scroll.scrollTop<=1,bottom:scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-2,dy:0};
+            gesture = {x:event.touches[0].clientX,y:event.touches[0].clientY,top:scroll.scrollTop<=1,bottom:scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-2,dy:0,startScroll:scroll.scrollTop,cancelled:false};
         }, {passive:true});
         scroll.addEventListener("touchmove", event => {
             if (!gesture) return;
             const dy = event.touches[0].clientY - gesture.y;
+            if (scroll.scrollTop !== gesture.startScroll && Math.abs(dy) < 80) { gesture.cancelled=true; gesture.dy=0; return; }
+            if ((gesture.top && dy < 0) || (gesture.bottom && dy > 0)) { gesture.cancelled=true; return; }
             gesture.dy = dy;
             const valid = (gesture.top && dy > 24) || (gesture.bottom && dy < -24);
             if (!valid) return;
@@ -608,7 +611,7 @@
         scroll.addEventListener("touchend", () => {
             if (!gesture) return;
             const dy=gesture.dy, armed=Math.min(100,Math.abs(dy)*.5)>=64, top=gesture.top;scroll.querySelector(".rc-pull-indicator")?.remove();gesture=null;
-            if (!armed) return;
+            if (!armed || gesture.cancelled) return;
             if (kind === "list" && top) refreshCurrentList();
             else if (kind === "list" && settings.pullMarkAll && document.querySelector(".rc-list form[action$='mark-all-as-read']")) requestMarkAll();
             else if (kind === "article" && settings.pullNav) navigateNeighbour(top ? "previous" : "next");
@@ -671,34 +674,46 @@
     function clickSelector(selector) { const el=document.querySelector(selector); if(el) el.click(); }
     function openKeyboardOverlay() {
         const sheet=openOverlay("dialog");sheet.classList.add("rc-keys","rc-settings-sheet");sheet.setAttribute("aria-modal","true");
-        const h=document.createElement("h2");h.textContent="Reeder keyboard shortcuts";sheet.append(h);
+        sheet.setAttribute("aria-label","Reeder keyboard shortcuts");const h=document.createElement("h2");h.textContent="Reeder keyboard shortcuts";sheet.append(h);const close=document.createElement("button");close.type="button";close.className="rc-btn rc-sheet-close";close.textContent="×";close.setAttribute("aria-label","Close keyboard shortcuts");close.onclick=closeOverlay;sheet.prepend(close);
         const list=document.createElement("dl");
         const keys=["J / K / ↑ / ↓ — previous / next item","M — toggle read","S — star","L — read later","A — mark all","G / D — Reader View","I / O / Enter — open article","B / V — original","← / Esc / . — back","→ — forward","Space — scroll article","1 / 2 / 3 or Mod+1..3 — filters","N / P — next / previous source","R / ⇧R — refresh all / scope","U — sources","/ — search","+ — add subscription","? — shortcuts"];
-        for(const label of keys){const div=document.createElement("div");div.textContent=label;list.append(div)}sheet.append(list);sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));sheet.focus();
+        for(const label of keys){const div=document.createElement("div");div.textContent=label;list.append(div)}sheet.append(list);sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));sheet.querySelector("button")?.focus();
     }
-    function navigateFilter(filter) { const selector={starred:".rc-filter a[aria-label*='Star']",unread:".rc-filter a[aria-label*='Unread']",all:".rc-filter a[aria-label*='All']"}[filter];clickSelector(selector); }
-    function currentEntryAction(action) { const row=document.querySelector(".rc-row.selected")||document.querySelector(".rc-row"); if(!row)return; if(action==="read")toggleRead(row);if(action==="star")toggleStar(row);if(action==="save")saveLater(row); }
-    function moveSource(delta) { const sources=[...document.querySelectorAll(".rc-source-list .rc-src")],index=sources.findIndex(x=>x.classList.contains("selected")),target=sources[(index+delta+sources.length)%sources.length];if(target)window.picofluxReederNavigate(target.href); }
+    function navigateFilter(filter) {
+        const target = document.querySelector(`.rc-filter [data-filter="${filter}"]`);
+        if (target) target.click();
+    }
+    function selectedRow() { return document.querySelector(".rc-row.selected"); }
+    function selectRow(row) { if (!row) return; rows().forEach(r => r.classList.remove("selected")); row.classList.add("selected"); row.scrollIntoView({block:"nearest"}); }
+    function currentEntryAction(action) { const row=selectedRow()||document.querySelector(".rc-row"); if(row) action==="read"?toggleRead(row):action==="star"?toggleStar(row):saveLater(row); }
+    function moveSource(delta) { const sources=[...document.querySelectorAll(".rc-source-list .rc-src")],index=sources.findIndex(x=>x.classList.contains("selected")),target=sources[(index+delta+sources.length)%sources.length];if(target)navigate(target.href); }
     function readerToggle(){const form=document.querySelector("form[action*='/entry/download/']");if(form)submitPaneAction(form)}
-    function isTyping(event){return event.target.closest("input,textarea,select,[contenteditable=true]")}
+    function articleNeighbour(direction) { const link=document.querySelector(`[data-pane=article] [data-nav="${direction}"]`);if(link)navigate(link.href); }
+    function listMove(delta) { const list=rows(); if(!list.length)return;const current=selectedRow();const index=current?list.indexOf(current):-1;selectRow(list[Math.max(0,Math.min(list.length-1,index+delta))]); }
+    function openSelected() { const link=selectedRow()?.querySelector(".rc-row-inner")||document.querySelector(".rc-row-inner");if(link)navigate(link.href); }
+    function isTyping(event){return event.target.closest("input,textarea,select,button,[contenteditable]:not([contenteditable=false])")}
+    function isOverlayOpen(){return Boolean(document.querySelector(".rc-sheet,.rc-lightbox"))}
     document.addEventListener("keydown",event=>{
-        if(isTyping(event))return;
-        if(document.querySelector(".rc-sheet")&&event.key!=="Escape")return;
+        if(document.body.dataset.disableKeyboardShortcuts==="true" || isTyping(event) || isOverlayOpen()) {
+            if(event.key==="Escape" && isOverlayOpen()) closeOverlay();
+            return;
+        }
         const key=event.key,mod=event.metaKey||event.ctrlKey;let handled=true;
-        if(mod&&/[123]/.test(key)){navigateFilter({1:"starred",2:"unread",3:"all"}[key]);event.preventDefault();return;}
-        if(mod)return;
+        if(mod&&/^[123]$/.test(key)){navigateFilter({1:"starred",2:"unread",3:"all"}[key]);event.preventDefault();return;}
+        if(mod||event.altKey)return;
+        const article=root.dataset.view==="article";
         switch(key){
-        case"j":case"ArrowDown":clickSelector("[data-pane=article] .rc-top a[aria-label*='Next'], .rc-row.selected~.rc-row .rc-row-inner");break;
-        case"k":case"ArrowUp":clickSelector("[data-pane=article] .rc-top a[aria-label*='Previous'], .rc-row:first-child .rc-row-inner");break;
+        case"j":case"ArrowDown": article?articleNeighbour("next"):listMove(1);break;
+        case"k":case"ArrowUp": article?articleNeighbour("prev"):listMove(-1);break;
         case"m":currentEntryAction("read");break;case"s":currentEntryAction("star");break;case"l":currentEntryAction("save");break;
         case"a":requestMarkAll();break;case"g":case"d":readerToggle();break;
-        case"i":case"o":case"Enter":clickSelector(".rc-row.selected .rc-row-inner, .rc-row .rc-row-inner");break;
-        case"b":case"v":{const x=document.querySelector(".rc-row.selected .rc-row-inner,.rc-doc h1 a");if(x)window.open(x.href,"_blank","noopener");break;}
-        case"Escape":case".":clickSelector("[data-pane=article] .rc-top a[aria-label='Previous']");break;case"ArrowLeft":window.history.back();break;case"ArrowRight":window.history.forward();break;
-        case" ":document.querySelector("[data-pane=article] .rc-scroll")?.scrollBy({top:(event.shiftKey?-1:1)*innerHeight*.85,behavior:"smooth"});break;
+        case"i":case"o":case"Enter":openSelected();break;
+        case"b":case"v":{const href=document.querySelector(".rc-doc [data-original-url]")?.dataset.originalUrl||document.querySelector(".rc-doc h1 a")?.href;if(href)window.open(href,"_blank","noopener");break;}
+        case"Escape":case".":case"ArrowLeft":if(article)clickSelector("[data-pane=article] .rc-top [data-nav=close]");else navigate("/sources");break;case"ArrowRight":window.history.forward();break;
+        case" ":if(article){document.querySelector("[data-pane=article] .rc-scroll")?.scrollBy({top:(event.shiftKey?-1:1)*innerHeight*.85,behavior:"smooth"});}else handled=false;break;
         case"1":navigateFilter("starred");break;case"2":navigateFilter("unread");break;case"3":navigateFilter("all");break;
-        case"n":moveSource(1);break;case"p":moveSource(-1);break;case"r":{fetch("/feeds/refresh",{method:"POST",headers:{"X-Csrf-Token":csrf()}}).then(()=>navigate(location.href,"replace"));break;}case"R":refreshCurrentList();break;
-        case"u":window.picofluxReederNavigate("/sources");break;case"/":document.querySelector(".rc-search-inline input")?.focus();break;case"+":window.picofluxReederNavigate("/subscribe");break;case"?":openKeyboardOverlay();break;default:handled=false;}
+        case"n":moveSource(1);break;case"p":moveSource(-1);break;case"r":refreshCurrentList();break;case"R":refreshCurrentList(true);break;
+        case"u":navigate("/sources");break;case"/":document.querySelector(".rc-search-inline input")?.focus();break;case"+":navigate("/subscribe");break;case"?":openKeyboardOverlay();break;default:handled=false;}
         if(handled)event.preventDefault();
     });
 

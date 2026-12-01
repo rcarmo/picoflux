@@ -34,8 +34,8 @@
             let appearance = "auto";
             let settings = {};
             try {
-                appearance = localStorage.getItem("picoflux:reeder:appearance") || "auto";
                 settings = JSON.parse(localStorage.getItem("picoflux:reeder:settings") || "{}");
+                appearance = settings.appearance || "auto";
             } catch (_) {
                 // Storage can be unavailable in private or locked-down browsing contexts.
             }
@@ -86,6 +86,7 @@
         data-mark-as-read-on-view="{{ if .user.MarkReadOnView }}true{{ else }}false{{ end }}"
         data-has-save-entry="{{ if .hasSaveEntry }}true{{ else }}false{{ end }}"
         data-entry-swipe="{{ if .user.EntrySwipe }}true{{ else }}false{{ end }}"
+        data-reeder-entry-direction="{{ .user.EntryDirection }}"
     {{ end }}>
 
     {{ if eq .theme "reeder" }}

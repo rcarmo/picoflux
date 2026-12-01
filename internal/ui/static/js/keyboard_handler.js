@@ -15,7 +15,7 @@ class KeyboardHandler {
         document.onkeydown = (event) => {
             let key = KeyboardHandler.getKey(event);
             const modifierKey = event.ctrlKey || event.metaKey;
-            if (modifierKey && !event.altKey && /^[1-3]$/.test(key)) {
+            if (modifierKey && !event.altKey && /^[1-3]$/.test(key) && this.shortcuts.has(`Mod+${key}`)) {
                 key = `Mod+${key}`;
             } else if (KeyboardHandler.isModifierKeyDown(event)) {
                 return;

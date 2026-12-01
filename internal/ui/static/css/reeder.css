@@ -1596,3 +1596,27 @@ body > main.rc {
 @media (min-width: 700px) and (max-width: 1099px) {
     .rc:has(.rc-main) .rc-sidebar { transform: none; left: 0; }
 }
+
+:root[data-layout-pref="full"] .rc-sidebar,
+:root[data-layout-pref="full"] .rc-list,
+:root[data-layout-pref="full"] .rc-article { min-width: 0; }
+@media (max-width: 699px) {
+  :root[data-layout-pref="full"] .rc-pane { left: 0; width: 100%; transform: none; }
+  :root[data-layout-pref="full"] .rc[data-view="sources"] .rc-sidebar,
+  :root[data-layout-pref="full"] .rc[data-view="list"] .rc-list,
+  :root[data-layout-pref="full"] .rc[data-view="article"] .rc-article { visibility: visible; }
+  :root[data-layout-pref="full"] .rc[data-view="sources"] .rc-list,
+  :root[data-layout-pref="full"] .rc[data-view="sources"] .rc-article,
+  :root[data-layout-pref="full"] .rc[data-view="list"] .rc-sidebar,
+  :root[data-layout-pref="full"] .rc[data-view="list"] .rc-article,
+  :root[data-layout-pref="full"] .rc[data-view="article"] .rc-sidebar,
+  :root[data-layout-pref="full"] .rc[data-view="article"] .rc-list { visibility: hidden; }
+}
+@media (min-width: 700px) and (max-width: 1099px) {
+  :root[data-layout-pref="regular"] .rc-sidebar { left:0; width:328px; transform:none; visibility:visible; }
+  :root[data-layout-pref="regular"] .rc-list { left:328px; width:calc(100% - 328px); transform:none; visibility:visible; }
+  :root[data-layout-pref="regular"] .rc[data-view="article"] .rc-sidebar { transform:none; visibility:visible; }
+  :root[data-layout-pref="regular"] .rc[data-view="article"] .rc-list { left:0; width:328px; }
+  :root[data-layout-pref="regular"] .rc-article { left:328px; width:calc(100% - 328px); transform:none; visibility:visible; }
+}
+.rc-sheet-close { position:sticky; top:0; margin-left:auto; z-index:1; }

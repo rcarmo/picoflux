@@ -43,9 +43,9 @@
         </form>
         {{ end }}
         <div class="rc-filter" aria-label="{{ t "menu.title" }}" role="navigation">
-            {{ if .reederStarredURL }}<a class="rc-btn{{ if eq .reederFilter "starred" }} active{{ end }}" href="{{ routePath "%s" .reederStarredURL }}" {{ if eq .reederFilter "starred" }}aria-current="page"{{ end }} aria-label="{{ t "menu.starred" }}">{{ icon "star" }}<span class="lbl">{{ t "menu.starred" }}</span></a>{{ end }}
-            {{ if .reederUnreadURL }}<a class="rc-btn{{ if eq .reederFilter "unread" }} active{{ end }}" href="{{ routePath "%s" .reederUnreadURL }}" {{ if eq .reederFilter "unread" }}aria-current="page"{{ end }} aria-label="{{ t "menu.unread" }}">{{ icon "dot" }}<span class="lbl">{{ t "menu.unread" }}</span></a>{{ end }}
-            {{ if .reederAllURL }}<a class="rc-btn{{ if eq .reederFilter "all" }} active{{ end }}" href="{{ routePath "%s" .reederAllURL }}" {{ if eq .reederFilter "all" }}aria-current="page"{{ end }} aria-label="{{ t "page.all_entries.title" }}">{{ icon "lines" }}<span class="lbl">{{ t "page.all_entries.title" }}</span></a>{{ end }}
+            {{ if .reederStarredURL }}<a class="rc-btn{{ if eq .reederFilter "starred" }} active{{ end }}" data-filter="starred" href="{{ routePath "%s" .reederStarredURL }}" {{ if eq .reederFilter "starred" }}aria-current="page"{{ end }} aria-label="{{ t "menu.starred" }}">{{ icon "star" }}<span class="lbl">{{ t "menu.starred" }}</span></a>{{ end }}
+            {{ if .reederUnreadURL }}<a class="rc-btn{{ if eq .reederFilter "unread" }} active{{ end }}" data-filter="unread" href="{{ routePath "%s" .reederUnreadURL }}" {{ if eq .reederFilter "unread" }}aria-current="page"{{ end }} aria-label="{{ t "menu.unread" }}">{{ icon "dot" }}<span class="lbl">{{ t "menu.unread" }}</span></a>{{ end }}
+            {{ if .reederAllURL }}<a class="rc-btn{{ if eq .reederFilter "all" }} active{{ end }}" data-filter="all" href="{{ routePath "%s" .reederAllURL }}" {{ if eq .reederFilter "all" }}aria-current="page"{{ end }} aria-label="{{ t "page.all_entries.title" }}">{{ icon "lines" }}<span class="lbl">{{ t "page.all_entries.title" }}</span></a>{{ end }}
         </div>
         {{ if .reederSearchURL }}
         {{ if eq .reederSearchURL "/search" }}<form data-reeder-action method="get" action="{{ routePath "/search" }}" class="rc-search-inline"><input type="search" name="q" value="{{ .searchQuery }}" aria-label="{{ t "menu.search" }}" placeholder="{{ t "menu.search" }}"><button class="rc-btn" type="submit">{{ icon "search" }}</button></form>{{ else }}<a class="rc-btn" href="{{ routePath "%s" .reederSearchURL }}" aria-label="{{ t "menu.search" }}">{{ icon "search" }}</a>{{ end }}
@@ -57,14 +57,14 @@
 {{ define "reeder_article" }}
 <div class="rc-pane-content rc-article-pane">
     <header class="rc-top">
-        <a class="rc-btn" href="{{ routePath "%s" .reederListURL }}" aria-label="{{ t "pagination.previous" }}">{{ icon "close" }}</a>
+        <a class="rc-btn" data-nav="close" href="{{ routePath "%s" .reederListURL }}" aria-label="{{ t "pagination.previous" }}">{{ icon "close" }}</a>
         <span class="rc-spacer"></span>
         <button class="rc-btn" type="button" data-reeder-article-settings aria-label="{{ t "menu.settings" }}">{{ icon "more" }}</button>
         {{ with .prevEntry }}<a class="rc-btn" data-nav="prev" href="{{ $.prevEntryRoute }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}" aria-label="{{ t "pagination.previous" }}">{{ icon "arrow-up" }}</a>{{ end }}
         {{ with .nextEntry }}<a class="rc-btn" data-nav="next" href="{{ $.nextEntryRoute }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}" aria-label="{{ t "pagination.next" }}">{{ icon "arrow-down" }}</a>{{ end }}
     </header>
     <div class="rc-scroll">
-        <article class="rc-doc">
+        <article class="rc-doc" data-original-url="{{ .entry.URL | untrustedURL }}">
             <header>
                 <p class="dateline"><time datetime="{{ isodate .entry.Date }}">{{ entryDateline .user.Timezone .entry.Date }}</time></p>
                 <h1>{{ .entry.Title }}</h1>
