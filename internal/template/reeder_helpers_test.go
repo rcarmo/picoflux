@@ -135,6 +135,14 @@ func TestEntryThumbnailHonorsDisabledImageProxy(t *testing.T) {
 	}
 }
 
+func TestLocalizedEntryDateline(t *testing.T) {
+	printer := locale.NewPrinter("en_US")
+	got := localizedFullDate(printer, "UTC", time.Date(2026, time.October, 18, 18, 1, 0, 0, time.UTC))
+	if got != "Sunday, October 18, 2026 at 6:01 PM" {
+		t.Errorf("localized dateline = %q", got)
+	}
+}
+
 func TestLocalizedDayGroup(t *testing.T) {
 	printer := locale.NewPrinter("en_US")
 	utc := "UTC"

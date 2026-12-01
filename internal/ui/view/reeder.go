@@ -249,7 +249,7 @@ func prepareReederEntryList(v *view, user *model.User, store *storage.Storage, l
 	}
 	v.params["entries"] = entries
 	listURL := withOffset(layout.listURL, offset)
-	v.params["pagination"] = makeReederPagination(listURL, total, offset, user.EntriesPerPage)
+	v.params["pagination"] = makeReederPagination(layout.listURL, total, offset, user.EntriesPerPage)
 	v.params["reederListURL"] = listURL
 }
 

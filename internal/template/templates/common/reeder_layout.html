@@ -20,7 +20,7 @@
                 {{ if ne $day $lastDay }}<h2 class="rc-day">{{ $day }}</h2>{{ $lastDay = $day }}{{ end }}
                 <article class="rc-row{{ if eq $.reederSelectedEntryID .ID }} selected{{ end }}{{ if eq .Status "read" }} read{{ end }}" data-entry-id="{{ .ID }}">
                     <a class="rc-row-inner" href="{{ routePath "%s%d" $.reederEntryPrefix .ID }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}">
-                        {{ if ne .Feed.Icon.IconID 0 }}<img class="rc-fav" src="{{ routePath "/feed-icon/%s" .Feed.Icon.ExternalIconID }}" width="20" height="20" loading="lazy" alt="">{{ else }}<span class="rc-fav rc-fav-fallback" aria-hidden="true">{{ truncate .Feed.Title 1 }}</span>{{ end }}
+                        {{ if ne .Feed.Icon.IconID 0 }}<img class="rc-fav" src="{{ routePath "/feed-icon/%s" .Feed.Icon.ExternalIconID }}" width="20" height="20" loading="lazy" alt="">{{ else }}<span class="rc-fav rc-fav-fallback" aria-hidden="true">{{ firstRune .Feed.Title }}</span>{{ end }}
                         <span class="rc-row-meta"><span class="rc-row-src">{{ .Feed.Title }}</span><span class="rc-row-time">{{ if .Starred }}★ {{ end }}<time datetime="{{ isodate .Date }}">{{ entryListTime $.user.Timezone .Date }}</time></span></span>
                         <h2 class="rc-row-title">{{ .Title }}</h2>
                         <span class="rc-row-excerpt">{{ entryExcerpt .Content 140 }}</span>
@@ -36,7 +36,7 @@
     </div>
     <nav class="rc-bar" aria-label="{{ t "menu.title" }}">
         {{ if .reederMarkAllURL }}
-        <form method="post" action="{{ routePath "%s" .reederMarkAllURL }}" class="rc-inline-form">
+        <form data-reeder-action method="post" action="{{ routePath "%s" .reederMarkAllURL }}" class="rc-inline-form">
             <input type="hidden" name="csrf" value="{{ .csrf }}">
             <input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}">
             <button class="rc-btn" type="submit" aria-label="{{ t "menu.mark_all_as_read" }}">{{ icon "check-circle" }}</button>
@@ -48,7 +48,7 @@
             {{ if .reederAllURL }}<a class="rc-btn{{ if eq .reederFilter "all" }} active{{ end }}" href="{{ routePath "%s" .reederAllURL }}" {{ if eq .reederFilter "all" }}aria-current="page"{{ end }} aria-label="{{ t "page.all_entries.title" }}">{{ icon "lines" }}<span class="lbl">{{ t "page.all_entries.title" }}</span></a>{{ end }}
         </div>
         {{ if .reederSearchURL }}
-        {{ if eq .reederSearchURL "/search" }}<form method="get" action="{{ routePath "/search" }}" class="rc-search-inline"><input type="search" name="q" value="{{ .searchQuery }}" aria-label="{{ t "menu.search" }}" placeholder="{{ t "menu.search" }}"><button class="rc-btn" type="submit">{{ icon "search" }}</button></form>{{ else }}<a class="rc-btn" href="{{ routePath "%s" .reederSearchURL }}" aria-label="{{ t "menu.search" }}">{{ icon "search" }}</a>{{ end }}
+        {{ if eq .reederSearchURL "/search" }}<form data-reeder-action method="get" action="{{ routePath "/search" }}" class="rc-search-inline"><input type="search" name="q" value="{{ .searchQuery }}" aria-label="{{ t "menu.search" }}" placeholder="{{ t "menu.search" }}"><button class="rc-btn" type="submit">{{ icon "search" }}</button></form>{{ else }}<a class="rc-btn" href="{{ routePath "%s" .reederSearchURL }}" aria-label="{{ t "menu.search" }}">{{ icon "search" }}</a>{{ end }}
         {{ end }}
     </nav>
 </div>
@@ -77,15 +77,15 @@
         </article>
     </div>
     <nav class="rc-bar" aria-label="{{ t "entry.actions.title" }}">
-        <form method="post" action="{{ routePath "/entry/status" }}" class="rc-inline-form">
+        <form data-reeder-action method="post" action="{{ routePath "/entry/status" }}" class="rc-inline-form">
             <input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="entry_ids" value="{{ .entry.ID }}"><input type="hidden" name="status" value="{{ if eq .entry.Status "read" }}unread{{ else }}read{{ end }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}">
             <button class="rc-btn" type="submit" aria-label="{{ if eq .entry.Status "read" }}{{ t "entry.status.mark_as_unread" }}{{ else }}{{ t "entry.status.mark_as_read" }}{{ end }}">{{ icon "dot" }}</button>
         </form>
-        <form method="post" action="{{ routePath "/entry/star/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}"><button class="rc-btn{{ if .entry.Starred }} is-starred{{ end }}" type="submit" aria-label="{{ if .entry.Starred }}{{ t "entry.starred.toggle.off" }}{{ else }}{{ t "entry.starred.toggle.on" }}{{ end }}">{{ icon "star" }}</button></form>
-        {{ if .hasSaveEntry }}<form method="post" action="{{ routePath "/entry/save/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}"><button class="rc-btn" type="submit" aria-label="{{ t "entry.save.label" }}">{{ icon "later" }}</button></form>{{ end }}
-        <form method="post" action="{{ routePath "/entry/download/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}"><button class="rc-btn" type="submit" aria-label="{{ t "entry.scraper.label" }}">{{ icon "reader" }}</button></form>
+        <form data-reeder-action method="post" action="{{ routePath "/entry/star/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}"><button class="rc-btn{{ if .entry.Starred }} is-starred{{ end }}" type="submit" aria-label="{{ if .entry.Starred }}{{ t "entry.starred.toggle.off" }}{{ else }}{{ t "entry.starred.toggle.on" }}{{ end }}">{{ icon "star" }}</button></form>
+        {{ if .hasSaveEntry }}<form data-reeder-action method="post" action="{{ routePath "/entry/save/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}"><button class="rc-btn" type="submit" aria-label="{{ t "entry.save.label" }}">{{ icon "later" }}</button></form>{{ end }}
+        <form data-reeder-action method="post" action="{{ routePath "/entry/download/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}"><button class="rc-btn" type="submit" aria-label="{{ t "entry.scraper.label" }}">{{ icon "reader" }}</button></form>
         <a class="rc-btn" href="{{ .entry.URL | untrustedURL }}" aria-label="{{ t "entry.external_link.label" }}">{{ icon "external" }}</a>
-        {{ if .entry.ShareCode }}<a class="rc-btn" href="{{ routePath "/share/%s" .entry.ShareCode }}" aria-label="{{ t "entry.shared_entry.label" }}">{{ icon "share" }}</a>{{ else }}<form method="post" action="{{ routePath "/entry/share/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><button class="rc-btn" type="submit" aria-label="{{ t "entry.share.label" }}">{{ icon "share" }}</button></form>{{ end }}
+        {{ if .entry.ShareCode }}<a class="rc-btn" href="{{ routePath "/share/%s" .entry.ShareCode }}" aria-label="{{ t "entry.shared_entry.label" }}">{{ icon "share" }}</a>{{ else }}<form data-reeder-action method="post" action="{{ routePath "/entry/share/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><button class="rc-btn" type="submit" aria-label="{{ t "entry.share.label" }}">{{ icon "share" }}</button></form>{{ end }}
         {{ with .nextEntry }}<a class="rc-btn" href="{{ $.nextEntryRoute }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}" aria-label="{{ t "pagination.next" }}">{{ icon "chevron-down" }}</a>{{ end }}
     </nav>
 </div>
@@ -94,7 +94,7 @@
 {{ define "reeder_body" }}
 <main class="rc" data-layout="auto" data-view="{{ .reederView }}">
     <aside class="rc-pane rc-sidebar" data-pane="sources" aria-label="{{ t "menu.feeds" }}">
-        <header class="rc-top"><a class="rc-btn" href="{{ routePath "/settings" }}">{{ icon "chevron-left" }}</a><span class="rc-top-title">picoflux</span><span class="rc-spacer"></span><a class="rc-btn" href="{{ routePath "/subscribe" }}" aria-label="{{ t "menu.add_feed" }}">{{ icon "add-feed" }}</a></header>
+        <header class="rc-top"><a class="rc-btn" href="{{ routePath "/settings" }}" aria-label="{{ t "menu.settings" }}">{{ icon "chevron-left" }}</a><span class="rc-top-title">picoflux</span><span class="rc-spacer"></span><a class="rc-btn" href="{{ routePath "/subscribe" }}" aria-label="{{ t "menu.add_feed" }}">{{ icon "add-feed" }}</a></header>
         <div class="rc-scroll">{{ with .reederSources }}{{ template "reeder_sources" dict "sources" . }}{{ end }}</div>
     </aside>
     <section class="rc-pane rc-list" data-pane="list" aria-label="{{ t "menu.entries" }}">{{ if .reederList }}{{ template "reeder_list" . }}{{ end }}</section>

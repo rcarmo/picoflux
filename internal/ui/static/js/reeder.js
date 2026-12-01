@@ -183,6 +183,7 @@
             if (action.pathname.endsWith("mark-all-as-read")) {
                 const target = form.querySelector('[name="redirect_url"]')?.value || currentURL();
                 await navigate(target, "replace");
+                window.dispatchEvent(new CustomEvent("picoflux:reeder:mark-all-complete"));
                 return;
             }
             if (response.redirected && isShare) await navigate(response.url);
@@ -558,5 +559,6 @@
     });
     document.addEventListener("submit",event=>{const form=event.target;if(form.closest(".rc-list")&&form.action.endsWith("mark-all-as-read")){if(settings.askBefore&&!form.dataset.confirmed){event.preventDefault();event.stopImmediatePropagation();confirmMarkAll(form);}}},true);
     window.addEventListener("picoflux:reeder:after-swap",()=>initializeS5(root));
+    window.addEventListener("picoflux:reeder:mark-all-complete", openNextSource);
     initializeS5(root);
 })();

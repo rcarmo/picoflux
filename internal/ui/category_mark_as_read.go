@@ -31,7 +31,7 @@ func (h *handler) markCategoryAsRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if target := r.FormValue("redirect_url"); target != "" {
+	if target := r.FormValue("redirect_url"); validLocalRedirect(target) {
 		response.HTMLRedirect(w, r, target)
 		return
 	}

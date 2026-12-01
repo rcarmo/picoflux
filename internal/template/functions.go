@@ -43,12 +43,18 @@ func (f *funcMap) Map() template.FuncMap {
 		f.iconPaths[filename] = f.basePath + "/icon/" + bundle.Checksum + "/" + filename
 	}
 	return template.FuncMap{
-		"contains":         strings.Contains,
-		"csp":              csp,
-		"startsWith":       strings.HasPrefix,
-		"formatFileSize":   formatFileSize,
-		"dict":             dict,
-		"truncate":         truncate,
+		"contains":       strings.Contains,
+		"csp":            csp,
+		"startsWith":     strings.HasPrefix,
+		"formatFileSize": formatFileSize,
+		"dict":           dict,
+		"truncate":       truncate,
+		"firstRune": func(value string) string {
+			for _, r := range strings.TrimSpace(value) {
+				return string(r)
+			}
+			return ""
+		},
 		"isEmail":          isEmail,
 		"baseURL":          config.Opts.BaseURL,
 		"apiEnabled":       config.Opts.HasAPI,
@@ -108,7 +114,7 @@ func (f *funcMap) Map() template.FuncMap {
 		},
 		"entryListTime": entryListTime,
 		"entryDateline": func(tz string, t time.Time) string {
-			return localizedDayGroup(locale.NewPrinter("en_US"), tz, t) + " at " + timezone.Convert(tz, t).Format("3:04 PM")
+			return localizedFullDate(locale.NewPrinter("en_US"), tz, t)
 		},
 		"iconPath": f.iconPath,
 		"icon":     f.iconFunc(),
@@ -377,6 +383,13 @@ func entryListTime(tz string, t time.Time) string {
 		return localized.Format("Jan 2")
 	}
 	return localized.Format("Jan 2, 2006")
+}
+
+func localizedFullDate(printer *locale.Printer, tz string, t time.Time) string {
+	localizedTime := timezone.Convert(tz, t)
+	weekday := printer.Print("date.weekday." + strings.ToLower(localizedTime.Weekday().String()))
+	month := printer.Print("date.month." + strings.ToLower(localizedTime.Month().String()))
+	return printer.Printf("date.full", weekday, month, localizedTime.Day(), localizedTime.Year()) + " at " + localizedTime.Format("3:04 PM")
 }
 
 func localizedDayGroup(printer *locale.Printer, tz string, t time.Time) string {

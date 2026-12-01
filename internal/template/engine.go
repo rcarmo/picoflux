@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"miniflux.app/v2/internal/locale"
-	"miniflux.app/v2/internal/timezone"
 )
 
 //go:embed templates/common/*.html
@@ -117,7 +116,7 @@ func (e *Engine) Render(name string, data map[string]any) []byte {
 				return localizedDayGroup(printer, timezone, t)
 			},
 			"entryDateline": func(timezoneName string, t time.Time) string {
-				return localizedDayGroup(printer, timezoneName, t) + " · " + timezone.Convert(timezoneName, t).Format("3:04 PM")
+				return localizedFullDate(printer, timezoneName, t)
 			},
 			"t":      printer.Printf,
 			"plural": printer.Plural,
