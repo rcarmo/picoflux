@@ -179,6 +179,9 @@ func TestReederJavascriptBundleUsesSharedPolicyHook(t *testing.T) {
 			t.Errorf("app.js bundle is missing %q", token)
 		}
 	}
+	if bytes.Contains(bundle.Data, []byte(`.dataset.gestures`)) || bytes.Contains(bundle.Data, []byte(`.dataset.rcPull`)) {
+		t.Error("gesture binding guards must not be serialized into pane HTML")
+	}
 	if count := bytes.Count(bundle.Data, []byte(`createPolicy("html"`)); count != 1 {
 		t.Errorf("html Trusted Types policy creation count = %d, want 1", count)
 	}

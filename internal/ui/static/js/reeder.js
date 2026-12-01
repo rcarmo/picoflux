@@ -7,6 +7,7 @@
     if (!root || !window.picofluxHTMLPolicy) return;
 
     const policy = window.picofluxHTMLPolicy;
+    const reederCsrf = () => document.body.dataset.csrfToken || "";
     const cacheLimit = 8;
     const paneCache = new Map();
     const scrollPrefix = "picoflux:reeder:scroll:";
@@ -166,7 +167,7 @@
         const isShare = action.pathname.startsWith("/entry/share/");
         try {
             const body = formBody(form);
-            const actionHeaders = isFetchOriginal ? {"X-Csrf-Token": csrf()} : {"X-Csrf-Token": csrf(), "Content-Type": "application/x-www-form-urlencoded"};
+            const actionHeaders = isFetchOriginal ? {"X-Csrf-Token": reederCsrf()} : {"X-Csrf-Token": reederCsrf(), "Content-Type": "application/x-www-form-urlencoded"};
             const response = await fetchDocument(action.href, {
                 method: (form.method || "POST").toUpperCase(),
                 headers: actionHeaders,
@@ -247,6 +248,8 @@
     const csrf = () => document.body.dataset.csrfToken || "";
     const rows = () => [...document.querySelectorAll(".rc-row")];
     const rowData = (row) => ({id: Number(row.dataset.entryId), url: row.querySelector(".rc-row-inner")?.href, title: row.querySelector(".rc-row-title")?.textContent.trim(), read: row.classList.contains("read"), starred: row.querySelector(".rc-row-time")?.textContent.includes("★")});
+    const boundRows = new WeakSet();
+    const boundPulls = new WeakSet();
     const haptic = () => navigator.vibrate?.(8);
     let toastTimer;
     let suppressClickUntil = 0;
@@ -440,8 +443,8 @@
 
     function attachRows(scope = document) {
         scope.querySelectorAll(".rc-row").forEach(row => {
-            if (row.dataset.gestures === "1") return;
-            row.dataset.gestures = "1";
+            if (boundRows.has(row)) return;
+            boundRows.add(row);
             const right = settings.swipeRight, left = settings.swipeLeft;
             if (right !== "none") { const behind = document.createElement("span"); behind.className = "rc-swipe left"; behind.dataset.action = right; behind.textContent = right === "read" ? "Read" : right === "star" ? "Star" : right === "save" ? "Later" : "Open"; row.prepend(behind); }
             if (left !== "none") { const behind = document.createElement("span"); behind.className = "rc-swipe right"; behind.dataset.action = left; behind.textContent = left === "read" ? "Read" : left === "star" ? "Star" : left === "save" ? "Later" : "Open"; row.append(behind); }
@@ -483,8 +486,8 @@
     }
 
     function attachPull(scroll, kind) {
-        if (!scroll || scroll.dataset.rcPull === "1") return;
-        scroll.dataset.rcPull = "1";
+        if (!scroll || boundPulls.has(scroll)) return;
+        boundPulls.add(scroll);
         let gesture = null;
         scroll.addEventListener("touchstart", event => {
             if (event.touches.length !== 1 || event.target.closest("button,input,select")) return;

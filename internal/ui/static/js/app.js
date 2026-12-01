@@ -393,8 +393,8 @@ function readingHistoryDirectionFromPage(page) {
 
 function initializeEInkImageAdaptationToggle(root = document) {
     root.querySelectorAll(".entry-content img, .entry-enclosures img").forEach((image) => {
-        if (!image.dataset.originalSrc || image.dataset.einkToggleBound === "true") return;
-        image.dataset.einkToggleBound = "true";
+        if (!image.dataset.originalSrc || image._picofluxEinkBound === true) return;
+        image._picofluxEinkBound = true;
 
         image.dataset.adaptedSrc = image.currentSrc || image.src;
         if (image.srcset) {
@@ -1244,8 +1244,8 @@ function handleMediaControlButtonClick(mediaPlayerButtonElement) {
  */
 function initializeMediaPlayerHandlers(root = document) {
     root.querySelectorAll("button[data-enclosure-action]").forEach((element) => {
-        if (element.dataset.mediaControlBound === "true") return;
-        element.dataset.mediaControlBound = "true";
+        if (element._picofluxMediaBound === true) return;
+        element._picofluxMediaBound = true;
         element.addEventListener("click", () => handleMediaControlButtonClick(element));
     });
 
