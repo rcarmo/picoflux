@@ -29,6 +29,7 @@ func NewStorage(db *sql.DB) *Storage {
 		db:                    db,
 		reederSourcesCache:    make(map[int64]reederSourcesCacheEntry),
 		reederSourcesVersions: make(map[int64]uint64),
+		reederSourcesEpoch:    uint64(time.Now().UnixNano()),
 	}
 }
 

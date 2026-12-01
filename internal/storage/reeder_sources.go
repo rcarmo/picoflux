@@ -52,6 +52,15 @@ func (s *Storage) InvalidateReederSources(userID int64) {
 	s.reederSourcesMu.Unlock()
 }
 
+// ReederListVersion returns a monotonic validator token for data that can alter
+// a Reeder list. The global epoch also changes when a user-specific mutation is
+// recorded, which makes the token conservative across process-wide writes.
+func (s *Storage) ReederListVersion() uint64 {
+	s.reederSourcesMu.Lock()
+	defer s.reederSourcesMu.Unlock()
+	return s.reederSourcesEpoch
+}
+
 // ReederSources returns categories and feeds with all sidebar counters. A short
 // process-local cache avoids repeating the aggregate on every pane navigation;
 // all storage mutation paths touching sidebar state explicitly invalidate it.

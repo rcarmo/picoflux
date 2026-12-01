@@ -95,7 +95,7 @@
 
 {{ define "reeder_body" }}
 {{ $panes := or .reederPanes "all" }}
-<main class="rc" data-layout="auto" data-view="{{ .reederView }}" data-panes="{{ $panes }}"{{ if .entry }} data-row-entry-id="{{ .entry.ID }}" data-row-status="{{ .entry.Status }}" data-row-starred="{{ .entry.Starred }}"{{ end }}>
+<main class="rc" data-layout="auto" data-view="{{ .reederView }}" data-panes="{{ $panes }}" data-list-validator="{{ .reederListValidator }}"{{ if .entry }} data-row-entry-id="{{ .entry.ID }}" data-row-status="{{ .entry.Status }}" data-row-starred="{{ .entry.Starred }}"{{ end }}>
     {{ if or (eq $panes "all") (contains $panes "sources") }}<aside class="rc-pane rc-sidebar" data-pane="sources" aria-label="{{ t "menu.feeds" }}">
         <header class="rc-top"><a class="rc-btn" href="{{ routePath "/settings" }}" aria-label="{{ t "menu.settings" }}">{{ icon "chevron-left" }}</a><span class="rc-top-title">picoflux</span><span class="rc-spacer"></span><a class="rc-btn" href="{{ routePath "/subscribe" }}" aria-label="{{ t "menu.add_feed" }}">{{ icon "add-feed" }}</a></header>
         <div class="rc-scroll">{{ with .reederSources }}{{ template "reeder_sources" dict "sources" . }}{{ end }}</div>

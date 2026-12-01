@@ -4,8 +4,6 @@
 package ui
 
 import (
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -86,6 +84,16 @@ func (h *handler) showReederSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	etag := fmt.Sprintf(`"reeder:%d:%s:%s:%s"`, h.store.ReederListVersion(), request.WebSession(r).Language(), filter, scope)
+	builder := response.NewBuilder(w, r).
+		WithHeader("ETag", etag).
+		WithHeader("Cache-Control", "private, no-cache, must-revalidate").
+		WithHeader("Vary", "Accept-Encoding")
+	if response.IfNoneMatch(r.Header.Get("If-None-Match"), etag) {
+		builder.WithStatus(http.StatusNotModified).Write()
+		return
+	}
+
 	sources, err := h.store.ReederSources(request.UserID(r))
 	if err != nil {
 		response.HTMLServerError(w, r, err)
@@ -100,23 +108,6 @@ func (h *handler) showReederSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	etagData, err := json.Marshal(struct {
-		Language string
-		Sources  *model.ReederSources
-	}{request.WebSession(r).Language(), sources})
-	if err != nil {
-		response.HTMLServerError(w, r, err)
-		return
-	}
-	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(etagData))
-	builder := response.NewBuilder(w, r).
-		WithHeader("ETag", etag).
-		WithHeader("Cache-Control", "private, no-cache, must-revalidate").
-		WithHeader("Vary", "Accept-Encoding")
-	if response.IfNoneMatch(r.Header.Get("If-None-Match"), etag) {
-		builder.WithStatus(http.StatusNotModified).Write()
-		return
-	}
 	view := view.New(h.tpl, r)
 	view.Set("sources", sources)
 	builder.WithHeader("Content-Type", "text/html; charset=utf-8").

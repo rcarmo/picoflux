@@ -12,10 +12,15 @@
     let navigationController = null;
     let mutationController = null;
     let sourceController = null;
+    let retainedListController = null;
     let sourceRefreshTimer = 0;
     let renderedURL = location.pathname + location.search;
     let committed = null;
     let retainedListURL = root.dataset.view === "list" ? renderedURL : "";
+    let retainedListDirty = false;
+    let retainedListValidatedAt = Date.now();
+    const quotedValidator = value => value && !value.startsWith('"') ? `"${value}"` : value || "";
+    let retainedListValidator = quotedValidator(root.dataset.listValidator);
     let loadingTimer = 0;
     let navigationGeneration = 0;
 
@@ -50,9 +55,17 @@
         } catch (_) { /* corrupt or unavailable */ }
     }
 
+    function resolveLayout(preferred, width) {
+        if (preferred === "single") return "single";
+        if (preferred === "full") return width >= 1100 ? "full" : width >= 700 ? "regular" : "single";
+        if (preferred === "regular") return width >= 700 ? "regular" : "single";
+        return width >= 1100 ? "full" : width >= 700 ? "regular" : "single";
+    }
+
     function effectiveLayout() {
-        const preferred = document.documentElement.dataset.layoutPref || "auto";
-        return preferred !== "auto" ? preferred : innerWidth >= 1100 ? "full" : innerWidth >= 700 ? "regular" : "single";
+        const layout = resolveLayout(document.documentElement.dataset.layoutPref || "auto", innerWidth);
+        document.documentElement.dataset.effectiveLayout = layout;
+        return layout;
     }
 
     function updatePaneActivation(view, animate = false) {
@@ -144,7 +157,12 @@
             }
         }
         root.dataset.view = nextRoot.dataset.view;
-        if (root.dataset.view === "list") retainedListURL = url;
+        if (root.dataset.view === "list") {
+            retainedListURL = url;
+            retainedListDirty = false;
+            retainedListValidatedAt = Date.now();
+            retainedListValidator = quotedValidator(nextRoot.dataset.listValidator) || retainedListValidator;
+        }
         updatePaneActivation(root.dataset.view, true);
         document.title = doc.title;
         if (mode === "push" && currentURL() !== url) history.pushState({reeder: true}, "", url);
@@ -174,7 +192,79 @@
         return response;
     }
 
-    async function navigate(url, mode = "push") {
+    function markRetainedListDirty() {
+        if (retainedListURL) retainedListDirty = true;
+    }
+
+    function patchRetainedList(doc) {
+        const current = pane("list"), next = pane("list", doc), nextRoot = doc.querySelector(".rc[data-view]");
+        if (!current || !next || !nextRoot) throw new Error("missing retained list");
+        const scroll = scrollPane("list");
+        const top = scroll?.scrollTop || 0;
+        const selectedID = current.querySelector(".rc-row.selected")?.dataset.entryId;
+        if (!syncListPane(current, next)) {
+            const currentContent = current.querySelector(".rc-pull-content, .rc-empty");
+            const nextContent = next.querySelector(".rc-pull-content, .rc-empty");
+            if (currentContent && nextContent) currentContent.replaceWith(nextContent.cloneNode(true));
+            else {
+                current.querySelector(".rc-scroll")?.replaceChildren(...[...next.querySelector(".rc-scroll")?.childNodes || []].map(node => node.cloneNode(true)));
+            }
+            for (const selector of [".rc-top", ".rc-large-title", ".rc-bar", ".rc-pagination"]) {
+                const oldPart = current.querySelector(selector), newPart = next.querySelector(selector);
+                if (oldPart && newPart && oldPart.innerHTML !== newPart.innerHTML) oldPart.replaceWith(newPart.cloneNode(true));
+            }
+        }
+        if (selectedID) {
+            const selected = document.querySelector(`.rc-row[data-entry-id="${window.CSS.escape(selectedID)}"]`);
+            selected?.classList.add("selected");
+        }
+        retainedListDirty = false;
+        retainedListValidatedAt = Date.now();
+        retainedListValidator = quotedValidator(nextRoot.dataset.listValidator) || retainedListValidator;
+        window.picofluxInitializeRoot?.(root);
+        window.dispatchEvent(new CustomEvent("picoflux:reeder:after-swap"));
+        requestAnimationFrame(() => { const replacementScroll = scrollPane("list"); if (replacementScroll) replacementScroll.scrollTop = top; });
+    }
+
+    async function revalidateRetainedList() {
+        if (!retainedListURL) return;
+        retainedListController?.abort();
+        const controller = new AbortController();
+        retainedListController = controller;
+        const state = sourceStateForURL(retainedListURL);
+        const requestedURL = retainedListURL;
+        try {
+            if (!retainedListDirty) {
+                const fragmentPath = document.body.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
+                const params = new URLSearchParams(state);
+                const headers = {"X-Requested-With":"XMLHttpRequest"};
+                if (retainedListValidator) headers["If-None-Match"] = retainedListValidator;
+                const check = await fetch(`${fragmentPath}/reeder/sources?${params}`, {credentials:"same-origin", headers, signal:controller.signal});
+                if (check.status === 304) {
+                    retainedListValidatedAt = Date.now();
+                    return;
+                }
+                if (!check.ok) throw new Error(`HTTP ${check.status}`);
+                retainedListValidator = check.headers.get("ETag") || retainedListValidator;
+                const sourceDoc = parseDocument(await check.text());
+                const nextSources = sourceDoc.querySelector(".rc-source-list");
+                const currentSources = pane("sources")?.querySelector(".rc-source-list");
+                if (nextSources && currentSources) currentSources.replaceWith(nextSources);
+            }
+            const response = await fetch(requestedURL, {credentials:"same-origin", headers:{"X-Reeder-Panes":"list"}, signal:controller.signal});
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const doc = parseDocument(await response.text());
+            if (controller.signal.aborted || retainedListURL !== requestedURL) return;
+            patchRetainedList(doc);
+        } catch (error) {
+            if (error.name !== "AbortError") {
+                retainedListDirty = true;
+                console.error("Unable to revalidate retained Reeder list", error);
+            }
+        }
+    }
+
+    async function navigate(url, mode = "push", historyRestore = false) {
         const generation = ++navigationGeneration;
         clearTimeout(loadingTimer);
         loadingTimer = 0;
@@ -183,17 +273,20 @@
         const target = new URL(url, location.href);
         if (target.origin !== location.origin) return location.assign(target.href);
         const targetURL = target.pathname + target.search;
-        if (mode === "replace" && root.dataset.view === "article" && targetURL === retainedListURL && pane("list")) {
+        if (historyRestore && root.dataset.view === "article" && targetURL === retainedListURL && pane("list")) {
             saveScroll(renderedURL);
             root.dataset.view = "list";
-            if (committed?.state?.filter === "unread") document.querySelectorAll('.rc-row[data-status="read"], .rc-row.read').forEach(row => row.remove());
             updatePaneActivation("list", true);
             renderedURL = targetURL;
             committed = {url: retainedListURL, state: sourceStateForURL(retainedListURL), panes: paneNames.slice()};
             window.dispatchEvent(new CustomEvent("picoflux:reeder:after-swap"));
             restoreScroll(retainedListURL);
             finishLoading(generation);
-            refreshSources(retainedListURL);
+            if (retainedListDirty || Date.now() - retainedListValidatedAt > 120000) {
+                await revalidateRetainedList();
+            } else {
+                void revalidateRetainedList();
+            }
             return;
         }
         try {
@@ -247,6 +340,10 @@
             const params = new URLSearchParams(state);
             try {
                 const response = await fetchDocument(`${fragmentPath}/reeder/sources?${params}`, {headers: {"X-Requested-With": "XMLHttpRequest"}}, "source");
+                if (retainedListURL && state.filter === sourceStateForURL(retainedListURL).filter && state.scope === sourceStateForURL(retainedListURL).scope) {
+                    retainedListValidator = response.headers.get("ETag") || retainedListValidator;
+                    retainedListValidatedAt = Date.now();
+                }
                 const doc = parseDocument(await response.text());
                 const next = doc.querySelector(".rc-source-list");
                 if (next) sourceList.replaceWith(next);
@@ -266,13 +363,36 @@
         button.title = label;
     }
 
+    function applyEntryDelta(id, delta) {
+        if (!id) return;
+        const row = document.querySelector(`.rc-row[data-entry-id="${window.CSS.escape(String(id))}"]`);
+        const state = sourceStateForURL(retainedListURL || renderedURL);
+        if (!row) {
+            if (state.filter === "starred" && delta.starred === true) markRetainedListDirty();
+            if (state.filter === "unread" && delta.read === false) markRetainedListDirty();
+            return;
+        }
+        if (typeof delta.read === "boolean") {
+            row.classList.toggle("read", delta.read);
+            row.dataset.status = delta.read ? "read" : "unread";
+            // Unread is intentionally kept as a dimmed row on this retained page.
+            // A reload or source change is what removes the entry from the page.
+        }
+        if (typeof delta.starred === "boolean") {
+            const time = row.querySelector(".rc-row-time");
+            if (time) {
+                if (delta.starred && !time.textContent.trimStart().startsWith("★")) time.prepend(document.createTextNode("★ "));
+                if (!delta.starred) time.textContent = time.textContent.replace(/^\s*★\s*/, "");
+            }
+            if (!delta.starred && state.filter === "starred") row.remove();
+        }
+        if (delta.saved) row.dataset.saved = "true";
+    }
+
     function updateStatusInPlace(form) {
         const status = form.querySelector('[name="status"]')?.value;
-        const row = document.querySelector(`.rc-row[data-entry-id="${form.querySelector('[name="entry_ids"]')?.value}"]`);
-        if (row && status) {
-            row.classList.toggle("read", status === "read");
-            row.dataset.status = status;
-        }
+        const id = form.querySelector('[name="entry_ids"]')?.value;
+        if (status) applyEntryDelta(id, {read:status === "read"});
         form.querySelector('[name="status"]').value = status === "read" ? "unread" : "read";
         const button = form.querySelector("button");
         if (button) { button.classList.toggle("on", status !== "read"); button.setAttribute("aria-label", status === "read" ? "Mark as unread" : "Mark as read"); }
@@ -300,10 +420,14 @@
             if (action.pathname.includes("/entry/status")) updateStatusInPlace(form);
             if (action.pathname.startsWith("/entry/star/")) {
                 const data = await response.json();
+                const starred = Boolean(data.starred);
                 const button = form.querySelector("button");
-                updateStarButton(button, Boolean(data.starred));
+                updateStarButton(button, starred);
+                applyEntryDelta(action.pathname.match(/\/entry\/star\/(\d+)/)?.[1], {starred});
             }
+            if (action.pathname.startsWith("/entry/save/")) applyEntryDelta(action.pathname.match(/\/entry\/save\/(\d+)/)?.[1], {saved:true});
             if (action.pathname.endsWith("mark-all-as-read")) {
+                markRetainedListDirty();
                 const target = form.querySelector('[name="redirect_url"]')?.value || currentURL();
                 await navigate(target, "replace");
                 window.dispatchEvent(new CustomEvent("picoflux:reeder:mark-all-complete"));
@@ -342,7 +466,7 @@
 
     window.addEventListener("popstate", () => {
         navigationController?.abort();
-        navigate(currentURL(), "replace");
+        navigate(currentURL(), "none", true);
     });
 
     window.picofluxReederNavigate = navigate;
@@ -396,17 +520,12 @@
         return response.headers.get("content-type")?.includes("json") ? response.json() : null;
     }
 
-    function setRead(row, read) {
-        if (!row) return;
-        row.classList.toggle("read", read);
-        row.dataset.status = read ? "read" : "unread";
-    }
-
-    async function batchRead(ids, read = true) {
+    async function batchRead(ids, read = true, invalidate = false) {
         ids = ids.filter(Boolean);
         if (!ids.length) return;
         await postJSON("/entry/status", {entry_ids:ids, status:read ? "read" : "unread"});
-        ids.forEach(id => setRead(document.querySelector(`.rc-row[data-entry-id="${id}"]`), read));
+        ids.forEach(id => applyEntryDelta(id, {read}));
+        if (invalidate) markRetainedListDirty();
         refreshSourceCounts();
     }
 
@@ -420,11 +539,7 @@
         const data = rowData(row);
         const state = await postJSON(`/entry/star/${data.id}`);
         const starred = typeof state?.starred === "boolean" ? state.starred : !data.starred;
-        const time = row.querySelector(".rc-row-time");
-        if (time) {
-            if (starred) { if (!time.textContent.trimStart().startsWith("★")) time.prepend(document.createTextNode("★ ")); }
-            else time.textContent = time.textContent.replace(/^\s*★\s*/, "");
-        }
+        applyEntryDelta(data.id, {starred});
         const articleStar = document.querySelector(`form[action$="/entry/star/${data.id}"] button`);
         updateStarButton(articleStar, starred);
         toast(starred ? "Starred" : "Unstarred"); haptic(); refreshSourceCounts();
@@ -433,6 +548,7 @@
     async function saveLater(row) {
         const data = rowData(row);
         await postJSON(`/entry/save/${data.id}`);
+        applyEntryDelta(data.id, {saved:true});
         toast("Saved for later"); haptic();
     }
 
@@ -598,8 +714,8 @@
         const defs = [
             [data.read ? "Mark as Unread" : "Mark as Read", () => batchRead([data.id], !data.read).then(() => toast(data.read ? "Marked as unread" : "Marked as read"))],
             [data.starred ? "Unstar" : "Star", () => toggleStar(row)],
-            ["Mark Above as Read", () => row.isConnected && batchRead(rows().slice(0, rows().indexOf(row)).map(r => rowData(r).id)).then(() => toast("Marked above as read"))],
-            ["Mark Below as Read", () => row.isConnected && batchRead(rows().slice(rows().indexOf(row) + 1).map(r => rowData(r).id)).then(() => toast("Marked below as read"))],
+            ["Mark Above as Read", () => row.isConnected && batchRead(rows().slice(0, rows().indexOf(row)).map(r => rowData(r).id), true, true).then(() => toast("Marked above as read"))],
+            ["Mark Below as Read", () => row.isConnected && batchRead(rows().slice(rows().indexOf(row) + 1).map(r => rowData(r).id), true, true).then(() => toast("Marked below as read"))],
             ...(canSave ? [["Read Later", () => saveLater(row)]] : []),
             ["Open in Browser", () => window.open(row.dataset.originalUrl || data.url, "_blank", "noopener,noreferrer")],
             ["Copy Link", async () => { await navigator.clipboard.writeText(data.url); toast("Link copied"); }],
@@ -813,6 +929,7 @@
     }
 
     function refreshCurrentList(scopeOnly = false) {
+        markRetainedListDirty();
         if (!scopeOnly) {
             const base = document.body.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
             fetch(base + "/feeds/refresh", {method:"POST", headers:{"X-Csrf-Token":csrf()}})

@@ -4,6 +4,7 @@
 package view
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -375,6 +376,7 @@ func NewWithStore(tpl *uiTemplate.Engine, r *http.Request, store *storage.Storag
 	v.params["reederMarkAllURL"] = layout.markAllURL
 	v.params["reederSearchURL"] = layout.searchURL
 	v.params["reederSelectedEntryID"] = layout.selectedEntry
+	v.params["reederListValidator"] = fmt.Sprintf(`reeder:%d:%s:%s:%s`, store.ReederListVersion(), v.params["language"], layout.filter, layout.scope)
 	v.store = store
 	v.layout = &layout
 	return v

@@ -40,9 +40,12 @@
                 // Storage can be unavailable in private or locked-down browsing contexts.
             }
             const layout = ["auto", "full", "regular", "single"].includes(settings.layout) ? settings.layout : "auto";
+            const width = window.innerWidth;
+            const effectiveLayout = layout === "single" || width < 700 ? "single" : layout === "regular" || layout === "full" && width < 1100 || layout === "auto" && width < 1100 ? "regular" : "full";
             const thumbs = ["off", "small", "medium", "large"].includes(settings.thumbs) ? settings.thumbs : "medium";
             const scale = Number(settings.scale || 1);
             document.documentElement.dataset.layoutPref = layout;
+            document.documentElement.dataset.effectiveLayout = effectiveLayout;
             document.documentElement.dataset.thumbs = thumbs;
             document.documentElement.style.setProperty("--rc-scale", String(Number.isFinite(scale) ? scale : 1));
             const allowed = appearance === "light" || appearance === "dark" || appearance === "black";

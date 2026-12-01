@@ -1677,6 +1677,57 @@ body > main.rc {
 .rc-top { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
 .rc-bar { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
 
+/* Effective layout is resolved once from preference and viewport. Geometry,
+   pane activation and the pre-paint hook all consume this same value. */
+:root[data-effective-layout="single"] .rc-pane {
+    left: 0 !important;
+    right: auto !important;
+    width: 100% !important;
+    transform: none !important;
+}
+:root[data-effective-layout="regular"] .rc[data-view="list"] .rc-sidebar {
+    left: 0 !important;
+    right: auto !important;
+    width: var(--rc-sidebar-w) !important;
+    transform: none !important;
+}
+:root[data-effective-layout="regular"] .rc[data-view="list"] .rc-list {
+    left: var(--rc-sidebar-w) !important;
+    right: 0 !important;
+    width: calc(100% - var(--rc-sidebar-w)) !important;
+    transform: none !important;
+}
+:root[data-effective-layout="regular"] .rc[data-view="article"] .rc-list {
+    left: 0 !important;
+    right: auto !important;
+    width: var(--rc-list-w) !important;
+    transform: none !important;
+}
+:root[data-effective-layout="regular"] .rc[data-view="article"] .rc-article {
+    left: var(--rc-list-w) !important;
+    right: 0 !important;
+    width: calc(100% - var(--rc-list-w)) !important;
+    transform: none !important;
+}
+:root[data-effective-layout="full"] .rc-sidebar {
+    left: 0 !important;
+    right: auto !important;
+    width: var(--rc-sidebar-w) !important;
+    transform: none !important;
+}
+:root[data-effective-layout="full"] .rc-list {
+    left: var(--rc-sidebar-w) !important;
+    right: auto !important;
+    width: var(--rc-list-w) !important;
+    transform: none !important;
+}
+:root[data-effective-layout="full"] .rc-article {
+    left: calc(var(--rc-sidebar-w) + var(--rc-list-w)) !important;
+    right: 0 !important;
+    width: auto !important;
+    transform: none !important;
+}
+
 @media (min-width: 700px) and (max-width: 1099px) {
   :root[data-layout-pref="regular"] .rc:not(.rc-enhanced)[data-view="list"] .rc-article { visibility:hidden; transform:translateX(110%); pointer-events:none; }
   :root[data-layout-pref="regular"] .rc:not(.rc-enhanced)[data-view="article"] .rc-sidebar { transform:translateX(-100%); visibility:hidden; pointer-events:none; }
