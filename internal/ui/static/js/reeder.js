@@ -49,7 +49,8 @@
         if (!doc.querySelector(".rc[data-view]")) throw new Error("not a Reeder response");
         const nextRoot = doc.querySelector(".rc[data-view]");
         saveScroll(renderedURL);
-        for (const name of paneNames) {
+        const responsePanes = nextRoot.dataset.panes === "all" ? paneNames : nextRoot.dataset.panes?.split(",").filter(name => paneNames.includes(name)) || paneNames;
+        for (const name of responsePanes) {
             const current = pane(name);
             const next = pane(name, doc);
             if (!current || !next) throw new Error("missing pane");
@@ -85,7 +86,8 @@
         const target = new URL(url, location.href);
         if (target.origin !== location.origin) return location.assign(target.href);
         try {
-            const response = await fetchDocument(target.href);
+            const panes = target.pathname.endsWith("/sources") ? "all" : "list,article";
+            const response = await fetchDocument(target.href, {headers: {"X-Reeder-Panes": panes}});
             if (response.redirected && new URL(response.url).pathname === "/") throw new Error("authentication redirect");
             applyDocument(parseDocument(await response.text()), target.pathname + target.search, mode);
         } catch (error) {

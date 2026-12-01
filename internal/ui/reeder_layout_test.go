@@ -27,6 +27,19 @@ func TestReederServerRenderedLayouts(t *testing.T) {
 		}
 	})
 
+	t.Run("partial pane request omits sources", func(t *testing.T) {
+		page := fixture.request(t, "GET", "/unread", nil)
+		page.request.Header.Set("X-Reeder-Panes", "list,article")
+		fixture.h.showUnreadPage(page.recorder, page.request)
+		body := requireRenderedReederPage(t, page.recorder.Code, page.recorder.Body.String(), `data-panes="list,article"`)
+		if strings.Contains(body, `class="rc-source-list"`) {
+			t.Fatal("partial list/article response unexpectedly rendered the source pane")
+		}
+		if !strings.Contains(body, `class="rc-row`) || !strings.Contains(body, `data-pane="article"`) {
+			t.Fatal("partial response lost the requested list/article panes")
+		}
+	})
+
 	t.Run("entry includes list and article", func(t *testing.T) {
 		entry := fixture.entries[0]
 		params := map[string]string{"entryID": int64String(entry.ID)}

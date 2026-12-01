@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -320,34 +321,57 @@ func makeReederPagination(route string, total, offset, limit int) reederPaginati
 	return p
 }
 
+func reederPanes(r *http.Request) (string, bool) {
+	raw := r.Header.Get("X-Reeder-Panes")
+	if raw == "" || raw == "all" {
+		return "all", true
+	}
+	allowed := map[string]bool{"sources": true, "list": true, "article": true}
+	parts := strings.Split(raw, ",")
+	valid := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if allowed[part] {
+			valid = append(valid, part)
+		}
+	}
+	if len(valid) == 0 {
+		return "all", true
+	}
+	includeSources := slices.Contains(valid, "sources")
+	return strings.Join(valid, ","), includeSources
+}
+
 func NewWithStore(tpl *uiTemplate.Engine, r *http.Request, store *storage.Storage) *view {
 	v := New(tpl, r)
 	if v.params["theme"] != "reeder" || store == nil {
 		return v
 	}
 	v.params["entries"] = model.Entries{}
-
-	sources, err := store.ReederSources(request.UserID(r))
-	if err == nil {
-		layout := reederLayoutForRequest(r)
-		sources.Filter = layout.filter
-		sources.Scope = layout.scope
-		sources.ScopeType = layout.scopeType
-		sources.ScopeID = layout.scopeID
-		v.params["reederSources"] = sources
-		v.params["reederView"] = layout.view
-		v.params["reederList"] = layout.list
-		v.params["reederFilter"] = layout.filter
-		v.params["reederListURL"] = layout.listURL
-		v.params["reederEntryPrefix"] = layout.entryPrefix
-		v.params["reederUnreadURL"] = layout.unreadURL
-		v.params["reederStarredURL"] = layout.starredURL
-		v.params["reederAllURL"] = layout.allURL
-		v.params["reederMarkAllURL"] = layout.markAllURL
-		v.params["reederSearchURL"] = layout.searchURL
-		v.params["reederSelectedEntryID"] = layout.selectedEntry
-		v.store = store
-		v.layout = &layout
+	panes, includeSources := reederPanes(r)
+	v.params["reederPanes"] = panes
+	layout := reederLayoutForRequest(r)
+	if includeSources {
+		if sources, err := store.ReederSources(request.UserID(r)); err == nil {
+			sources.Filter = layout.filter
+			sources.Scope = layout.scope
+			sources.ScopeType = layout.scopeType
+			sources.ScopeID = layout.scopeID
+			v.params["reederSources"] = sources
+		}
 	}
+	v.params["reederView"] = layout.view
+	v.params["reederList"] = layout.list
+	v.params["reederFilter"] = layout.filter
+	v.params["reederListURL"] = layout.listURL
+	v.params["reederEntryPrefix"] = layout.entryPrefix
+	v.params["reederUnreadURL"] = layout.unreadURL
+	v.params["reederStarredURL"] = layout.starredURL
+	v.params["reederAllURL"] = layout.allURL
+	v.params["reederMarkAllURL"] = layout.markAllURL
+	v.params["reederSearchURL"] = layout.searchURL
+	v.params["reederSelectedEntryID"] = layout.selectedEntry
+	v.store = store
+	v.layout = &layout
 	return v
 }
