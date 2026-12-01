@@ -54,6 +54,8 @@
             const element = pane(name);
             if (!element) continue;
             const active = visible.includes(name);
+            element.classList.remove("rc-view-sources", "rc-view-list", "rc-view-article");
+            element.classList.add(`rc-view-${view}`);
             element.classList.toggle("rc-pane-active", active);
             if (animate && active) {
                 element.classList.add("rc-pane-entering");
@@ -62,6 +64,31 @@
                 requestAnimationFrame(end);
             }
         }
+    }
+
+    function deferArticleTail(next) {
+        const body = next.querySelector(".rc-doc .body");
+        if (!body || body.childNodes.length <= 18) return () => {};
+        const tail = [...body.childNodes].slice(18);
+        for (const node of tail) node.remove();
+        const sentinel = document.createElement("span");
+        sentinel.className = "rc-article-tail";
+        sentinel.setAttribute("aria-hidden", "true");
+        body.append(sentinel);
+        return () => {
+            const scroll = pane("article")?.querySelector(".rc-scroll");
+            const liveBody = pane("article")?.querySelector(".rc-doc .body");
+            const liveSentinel = liveBody?.querySelector(".rc-article-tail");
+            if (!scroll || !liveBody || !liveSentinel) return;
+            const observer = new IntersectionObserver(entries => {
+                if (!entries.some(entry => entry.isIntersecting)) return;
+                const chunk = tail.splice(0, 24);
+                liveSentinel.before(...chunk);
+                if (!tail.length) observer.disconnect();
+                else { observer.unobserve(liveSentinel); requestAnimationFrame(() => observer.observe(liveSentinel)); }
+            }, {root: scroll, rootMargin:"800px 0px"});
+            observer.observe(liveSentinel);
+        };
     }
 
     function paneStateSignature(element) {
@@ -110,13 +137,14 @@
         const replacements = responsePanes.map(name => {
             const current = pane(name), next = pane(name, doc);
             if (!current || !next) throw new Error("missing pane");
-            return {name, current, next};
+            return {name, current, next, after: name === "article" ? deferArticleTail(next) : () => {}};
         });
         saveScroll(renderedURL);
         for (const {name, current, next} of replacements) {
             if (name === "list" && syncListPane(current, next)) continue;
             if (current.innerHTML !== next.innerHTML) current.replaceWith(next);
         }
+        for (const {after} of replacements) after();
         root.dataset.view = nextRoot.dataset.view;
         updatePaneActivation(root.dataset.view, true);
         document.title = doc.title;
@@ -874,6 +902,7 @@
     });
 
 
+    root.classList.add("rc-enhanced");
     updatePaneActivation(root.dataset.view);
     window.addEventListener("resize", () => updatePaneActivation(root.dataset.view));
     initializeS5(root);
