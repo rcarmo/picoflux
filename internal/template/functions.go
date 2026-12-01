@@ -293,9 +293,12 @@ func entryContentWithoutHero(entry *model.Entry) string {
 	if entry == nil || entry.Content == "" {
 		return ""
 	}
+	var heroEnclosureURL string
 	for _, enclosure := range entry.Enclosures {
-		if enclosure != nil && strings.HasPrefix(strings.ToLower(enclosure.MimeType), "image/") && usableThumbnailURL(enclosure.URL) != "" {
-			return entry.Content
+		if enclosure != nil && strings.HasPrefix(strings.ToLower(enclosure.MimeType), "image/") {
+			if heroEnclosureURL = usableThumbnailURL(enclosure.URL); heroEnclosureURL != "" {
+				break
+			}
 		}
 	}
 
@@ -306,6 +309,12 @@ func entryContentWithoutHero(entry *model.Entry) string {
 	first := doc.Find("img").First()
 	if first.Length() == 0 {
 		return entry.Content
+	}
+	if heroEnclosureURL != "" {
+		contentURL, _ := first.Attr("src")
+		if usableThumbnailURL(contentURL) != heroEnclosureURL {
+			return entry.Content
+		}
 	}
 	first.Remove()
 	body, err := doc.FindMatcher(goquery.Single("body")).Html()

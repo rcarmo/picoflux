@@ -89,6 +89,24 @@ func TestEntryThumbnail(t *testing.T) {
 	}
 }
 
+func TestEntryContentWithoutHero(t *testing.T) {
+	content := `<p>Body</p><img src="https://example.com/hero.jpg"><p>Tail</p>`
+	withoutEnclosure := entryContentWithoutHero(&model.Entry{Content: content})
+	if strings.Contains(withoutEnclosure, "hero.jpg") {
+		t.Errorf("content hero was not removed: %s", withoutEnclosure)
+	}
+
+	matching := entryContentWithoutHero(&model.Entry{Content: content, Enclosures: model.EnclosureList{{URL: "https://example.com/hero.jpg", MimeType: "image/jpeg"}}})
+	if strings.Contains(matching, "hero.jpg") {
+		t.Errorf("duplicate enclosure hero was retained: %s", matching)
+	}
+
+	different := entryContentWithoutHero(&model.Entry{Content: content, Enclosures: model.EnclosureList{{URL: "https://example.com/enclosure.jpg", MimeType: "image/jpeg"}}})
+	if !strings.Contains(different, "hero.jpg") {
+		t.Errorf("distinct content image was removed: %s", different)
+	}
+}
+
 func TestEntryThumbnailHonorsDisabledImageProxy(t *testing.T) {
 	previous := config.Opts
 	t.Cleanup(func() { config.Opts = previous })
