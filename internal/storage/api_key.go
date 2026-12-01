@@ -7,11 +7,17 @@ import (
 	"errors"
 	"fmt"
 
+	sqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
 	"miniflux.app/v2/internal/crypto"
 	"miniflux.app/v2/internal/model"
 )
 
-var ErrAPIKeyNotFound = errors.New("store: API Key not found")
+var (
+	ErrAPIKeyNotFound      = errors.New("store: API Key not found")
+	ErrAPIKeyAlreadyExists = errors.New("store: an API key with this description already exists")
+)
 
 // APIKeyExists checks if an API Key with the same description exists.
 func (s *Storage) APIKeyExists(userID int64, description string) bool {
@@ -23,8 +29,8 @@ func (s *Storage) APIKeyExists(userID int64, description string) bool {
 
 // SetAPIKeyUsedTimestamp updates the last used date of an API Key.
 func (s *Storage) SetAPIKeyUsedTimestamp(userID int64, token string) error {
-	query := `UPDATE api_keys SET last_used_at=CURRENT_TIMESTAMP WHERE user_id=$1 and token=$2`
-	_, err := s.db.Exec(query, userID, token)
+	query := `UPDATE api_keys SET last_used_at=CURRENT_TIMESTAMP WHERE user_id=$1 and token_hash=$2`
+	_, err := s.db.Exec(query, userID, crypto.HashToken(token))
 	if err != nil {
 		return fmt.Errorf(`store: unable to update last used date for API key: %v`, err)
 	}
@@ -36,7 +42,7 @@ func (s *Storage) SetAPIKeyUsedTimestamp(userID int64, token string) error {
 func (s *Storage) APIKeys(userID int64) (model.APIKeys, error) {
 	query := `
 		SELECT
-			id, user_id, token, description, last_used_at, created_at
+			id, user_id, description, last_used_at, created_at
 		FROM
 			api_keys
 		WHERE
@@ -55,7 +61,6 @@ func (s *Storage) APIKeys(userID int64) (model.APIKeys, error) {
 		if err := rows.Scan(
 			&apiKey.ID,
 			&apiKey.UserID,
-			&apiKey.Token,
 			&apiKey.Description,
 			&apiKey.LastUsedAt,
 			&apiKey.CreatedAt,
@@ -65,35 +70,42 @@ func (s *Storage) APIKeys(userID int64) (model.APIKeys, error) {
 
 		apiKeys = append(apiKeys, apiKey)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf(`store: unable to iterate API Keys: %v`, err)
+	}
 
 	return apiKeys, nil
 }
 
-// CreateAPIKey inserts a new API key.
+// CreateAPIKey inserts a new API key and returns its raw token once.
+// Only the SHA-256 digest is persisted.
 func (s *Storage) CreateAPIKey(userID int64, description string) (*model.APIKey, error) {
 	query := `
 		INSERT INTO api_keys
-			(user_id, token, description)
+			(user_id, token_hash, description)
 		VALUES
 			($1, $2, $3)
 		RETURNING
-			id, user_id, token, description, last_used_at, created_at
+			id, user_id, description, last_used_at, created_at
 	`
-	var apiKey model.APIKey
+	apiKey := model.APIKey{Token: crypto.GenerateRandomStringHex(32)}
 	err := s.db.QueryRow(
 		query,
 		userID,
-		crypto.GenerateRandomStringHex(32),
+		crypto.HashToken(apiKey.Token),
 		description,
 	).Scan(
 		&apiKey.ID,
 		&apiKey.UserID,
-		&apiKey.Token,
 		&apiKey.Description,
 		&apiKey.LastUsedAt,
 		&apiKey.CreatedAt,
 	)
 	if err != nil {
+		var sqliteErr *sqlite.Error
+		if errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
+			return nil, ErrAPIKeyAlreadyExists
+		}
 		return nil, fmt.Errorf(`store: unable to create API Key: %v`, err)
 	}
 

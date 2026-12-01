@@ -12,7 +12,42 @@ import (
 	"strings"
 )
 
-var rfc6598SharedAddressSpacePrefix = netip.MustParsePrefix("100.64.0.0/10")
+var specialUsePrefixes = []netip.Prefix{
+	// IPv4: current special-purpose, documentation, benchmarking, local-use,
+	// multicast, and reserved ranges which must not be treated as public egress.
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.31.196.0/24"),
+	netip.MustParsePrefix("192.52.193.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("192.175.48.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("224.0.0.0/4"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	// IPv6: discard, documentation, benchmark, transition, local, and multicast.
+	netip.MustParsePrefix("::/128"),
+	netip.MustParsePrefix("::1/128"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("2001:2::/48"),
+	netip.MustParsePrefix("2001:10::/28"),
+	netip.MustParsePrefix("2001:20::/28"),
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("fc00::/7"),
+	netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("ff00::/8"),
+}
 
 // IsRelativePath reports whether the link is a relative path (no scheme, host, or scheme-relative // form).
 func IsRelativePath(link string) bool {
@@ -149,6 +184,32 @@ func RootURL(websiteURL string) string {
 	return u.Scheme + "://" + u.Host + "/"
 }
 
+// IsSameOrigin reports whether two valid URLs share scheme, hostname, and
+// effective port. Invalid or relative URLs are never considered same-origin.
+func IsSameOrigin(leftURL, rightURL string) bool {
+	left, leftErr := url.Parse(leftURL)
+	right, rightErr := url.Parse(rightURL)
+	if leftErr != nil || rightErr != nil || !left.IsAbs() || !right.IsAbs() || left.Host == "" || right.Host == "" {
+		return false
+	}
+	port := func(candidate *url.URL) string {
+		if value := candidate.Port(); value != "" {
+			return value
+		}
+		switch strings.ToLower(candidate.Scheme) {
+		case "http":
+			return "80"
+		case "https":
+			return "443"
+		default:
+			return ""
+		}
+	}
+	return strings.EqualFold(left.Scheme, right.Scheme) &&
+		strings.EqualFold(left.Hostname(), right.Hostname()) &&
+		port(left) == port(right)
+}
+
 // IsHTTPS reports whether the URL uses HTTPS.
 func IsHTTPS(websiteURL string) bool {
 	parsedURL, err := url.Parse(websiteURL)
@@ -195,19 +256,56 @@ func JoinBaseURLAndPath(baseURL, path string) (string, error) {
 // redactedPlaceholder replaces secrets in URLs, like url.URL.Redacted does for passwords.
 const redactedPlaceholder = "xxxxx"
 
-// RedactedURL returns rawURL with the userinfo password and the token query
-// parameter replaced by "xxxxx", for logs and errors. It returns "xxxxx" when
-// rawURL cannot be parsed, since the raw string could hold a password.
+// RedactedURL returns a diagnostic-safe URL. It removes userinfo and fragments,
+// and redacts common secret-bearing query parameters case-insensitively. It
+// returns "xxxxx" when rawURL cannot be parsed, since the raw string itself may
+// contain credentials.
 func RedactedURL(rawURL string) string {
 	parsedURL, err := url.Parse(rawURL)
 	if err != nil {
 		return redactedPlaceholder
 	}
-	if values := parsedURL.Query(); values.Has("token") {
-		values.Set("token", redactedPlaceholder)
-		parsedURL.RawQuery = values.Encode()
+	parsedURL.User = nil
+	parsedURL.Fragment = ""
+	if values := parsedURL.Query(); len(values) > 0 {
+		changed := false
+		for key := range values {
+			if isSensitiveQueryKey(key) {
+				values.Set(key, redactedPlaceholder)
+				changed = true
+			}
+		}
+		if changed {
+			parsedURL.RawQuery = values.Encode()
+		}
 	}
-	return parsedURL.Redacted()
+	return parsedURL.String()
+}
+
+func isSensitiveQueryKey(key string) bool {
+	key = strings.NewReplacer("-", "_", ".", "_").Replace(strings.ToLower(key))
+	return key == "token" ||
+		strings.HasSuffix(key, "_token") ||
+		key == "access_key" ||
+		key == "api_key" ||
+		key == "apikey" ||
+		key == "auth" ||
+		key == "authorization" ||
+		key == "key" ||
+		strings.HasSuffix(key, "_key") ||
+		key == "password" ||
+		key == "passwd" ||
+		key == "pwd" ||
+		key == "pass" ||
+		key == "secret" ||
+		key == "session" ||
+		key == "session_id" ||
+		key == "sessionid" ||
+		key == "jwt" ||
+		key == "code" ||
+		strings.HasSuffix(key, "_secret") ||
+		key == "signature" ||
+		key == "sig"
 }
 
 // RedactURLInError applies RedactedURL to the URL of the *url.Error in err, in
@@ -239,8 +337,18 @@ func IsNonPublicIP(ip net.IP) bool {
 		return true
 	}
 
-	if addr, ok := netip.AddrFromSlice(ip); ok && rfc6598SharedAddressSpacePrefix.Contains(addr.Unmap()) {
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
 		return true
+	}
+	addr = addr.Unmap()
+	for _, prefix := range specialUsePrefixes {
+		if prefix.Addr().Is4() != addr.Is4() {
+			continue
+		}
+		if prefix.Contains(addr) {
+			return true
+		}
 	}
 
 	return ip.IsPrivate() ||

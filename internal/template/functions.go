@@ -89,6 +89,7 @@ func (f *funcMap) Map() template.FuncMap {
 		},
 		"proxyFilter":     mediaproxy.RewriteDocumentWithRelativeProxyURL,
 		"einkImageFilter": mediaproxy.RewriteDocumentWithEInkImageProxyURL,
+		"einkImageURL":    mediaproxy.EInkImageRelativeURL,
 		"proxyURL": func(link string) string {
 			mediaProxyMode := config.Opts.MediaProxyMode()
 

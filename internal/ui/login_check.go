@@ -18,6 +18,16 @@ import (
 )
 
 func (h *handler) checkLogin(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
+			return
+		}
+		response.HTMLBadRequest(w, r, err)
+		return
+	}
+
 	clientIP := request.ClientIP(r)
 	view := view.NewWithStore(h.tpl, r, h.store)
 	redirectURL := r.FormValue("redirect_url")

@@ -5,6 +5,7 @@ package fever // import "miniflux.app/v2/internal/fever"
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -18,6 +19,15 @@ func Middleware(store *storage.Storage) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			clientIP := request.ClientIP(r)
+			if err := r.ParseForm(); err != nil {
+				var maxBytesError *http.MaxBytesError
+				if errors.As(err, &maxBytesError) {
+					http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
+					return
+				}
+				response.JSONBadRequest(w, r, err)
+				return
+			}
 			apiKey := r.FormValue("api_key")
 			if apiKey == "" {
 				slog.Warn("[Fever] No API key provided",

@@ -26,6 +26,9 @@ func Migrate(db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("unable to read schema version: %w", err)
 	}
+	if currentVersion > schemaVersion {
+		return fmt.Errorf("database schema v%d is newer than supported schema v%d", currentVersion, schemaVersion)
+	}
 
 	slog.Info("Running database migrations",
 		slog.Int("current_version", currentVersion),
@@ -67,7 +70,7 @@ func IsSchemaUpToDate(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if currentVersion < schemaVersion {
+	if currentVersion != schemaVersion {
 		return fmt.Errorf(`the database schema is not up to date: current=v%d expected=v%d`, currentVersion, schemaVersion)
 	}
 	return nil

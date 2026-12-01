@@ -6,6 +6,7 @@ package ui // import "miniflux.app/v2/internal/ui"
 import (
 	"errors"
 	"log/slog"
+	"mime"
 	"net/http"
 
 	"miniflux.app/v2/internal/crypto"
@@ -31,9 +32,11 @@ func (m *csrfMiddleware) handle(next http.Handler) http.Handler {
 			// Safe methods don't require CSRF validation.
 		default:
 			if !m.validate(w, r) {
+				removeMultipartFiles(r)
 				return
 			}
 		}
+		defer removeMultipartFiles(r)
 		next.ServeHTTP(w, r)
 	})
 }
@@ -46,10 +49,27 @@ func (m *csrfMiddleware) validate(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	csrfToken := session.CSRF()
-	formValue := r.FormValue("csrf")
-	headerValue := r.Header.Get("X-Csrf-Token")
+	if crypto.ConstantTimeCmp(csrfToken, r.Header.Get("X-Csrf-Token")) {
+		return true
+	}
 
-	if crypto.ConstantTimeCmp(csrfToken, formValue) || crypto.ConstantTimeCmp(csrfToken, headerValue) {
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	var err error
+	if mediaType == "multipart/form-data" {
+		err = r.ParseMultipartForm(1 << 20)
+	} else {
+		err = r.ParseForm()
+	}
+	if err != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
+			return false
+		}
+		response.HTMLBadRequest(w, r, err)
+		return false
+	}
+	if crypto.ConstantTimeCmp(csrfToken, r.PostForm.Get("csrf")) {
 		return true
 	}
 
@@ -64,4 +84,10 @@ func (m *csrfMiddleware) validate(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	return false
+}
+
+func removeMultipartFiles(r *http.Request) {
+	if r.MultipartForm != nil {
+		_ = r.MultipartForm.RemoveAll()
+	}
 }

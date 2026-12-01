@@ -5,6 +5,8 @@ package fetcher // import "miniflux.app/v2/internal/reader/fetcher"
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -574,12 +576,6 @@ func TestRequestBuilder_AllowPrivateConfiguredProxy(t *testing.T) {
 		configure func(t *testing.T, builder *RequestBuilder, proxyURL string) *RequestBuilder
 	}{
 		{
-			name: "feed proxy",
-			configure: func(t *testing.T, builder *RequestBuilder, proxyURL string) *RequestBuilder {
-				return builder.WithCustomFeedProxyURL(proxyURL)
-			},
-		},
-		{
 			name: "application proxy",
 			configure: func(t *testing.T, builder *RequestBuilder, proxyURL string) *RequestBuilder {
 				t.Helper()
@@ -793,6 +789,218 @@ func TestRequestBuilder_TimeoutConfiguration(t *testing.T) {
 	// Should timeout around 100ms, allow some margin
 	if duration > 500*time.Millisecond {
 		t.Errorf("Expected timeout around 100ms, took %v", duration)
+	}
+}
+
+func TestRequestBuilder_CredentialsStayOnConfiguredOrigin(t *testing.T) {
+	configureFetcherAllowPrivateNetworksOption(t, "1")
+
+	originHeaders := make(chan http.Header, 1)
+	originServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		originHeaders <- r.Header.Clone()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer originServer.Close()
+
+	otherHeaders := make(chan http.Header, 1)
+	otherServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		otherHeaders <- r.Header.Clone()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer otherServer.Close()
+
+	builder := NewRequestBuilder().
+		WithCredentialOrigin(originServer.URL).
+		WithUsernameAndPassword("reader", "secret").
+		WithCookie("session=secret").
+		WithHeader("X-Goog-Api-Key", "api-secret").
+		WithHeader("X-Request-Mode", "safe")
+
+	response, err := builder.ExecuteRequest(originServer.URL)
+	if err != nil {
+		t.Fatalf("first-party request failed: %v", err)
+	}
+	response.Body.Close()
+	origin := <-originHeaders
+	if origin.Get("Authorization") == "" || origin.Get("Cookie") == "" || origin.Get("X-Goog-Api-Key") == "" {
+		t.Fatalf("expected credentials on the configured origin, got %v", origin)
+	}
+	if origin.Get("X-Request-Mode") != "safe" {
+		t.Fatal("expected non-sensitive request options on the configured origin")
+	}
+
+	response, err = builder.ExecuteRequest(otherServer.URL)
+	if err != nil {
+		t.Fatalf("cross-origin request failed: %v", err)
+	}
+	response.Body.Close()
+	other := <-otherHeaders
+	if other.Get("Authorization") != "" || other.Get("Cookie") != "" || other.Get("X-Goog-Api-Key") != "" {
+		t.Fatalf("credentials reached another origin: %v", other)
+	}
+	if other.Get("X-Request-Mode") != "safe" {
+		t.Fatal("expected non-sensitive request options to survive an origin change")
+	}
+}
+
+func TestRequestBuilder_CrossOriginRedirectDropsCredentials(t *testing.T) {
+	configureFetcherAllowPrivateNetworksOption(t, "1")
+
+	targetHeaders := make(chan http.Header, 1)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHeaders <- r.Header.Clone()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	response, err := NewRequestBuilder().
+		WithCredentialOrigin(redirector.URL).
+		WithUsernameAndPassword("reader", "secret").
+		WithCookie("session=secret").
+		WithHeader("X-Request-Mode", "safe").
+		ExecuteRequest(redirector.URL)
+	if err != nil {
+		t.Fatalf("redirect request failed: %v", err)
+	}
+	response.Body.Close()
+
+	headers := <-targetHeaders
+	if headers.Get("Authorization") != "" || headers.Get("Cookie") != "" {
+		t.Fatalf("credentials reached redirect target: %v", headers)
+	}
+	if headers.Get("X-Request-Mode") != "safe" {
+		t.Fatal("non-sensitive options were not retained across the redirect")
+	}
+}
+
+func TestRequestBuilder_SameOriginRedirectRetainsCredentials(t *testing.T) {
+	configureFetcherAllowPrivateNetworksOption(t, "1")
+
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect" {
+			http.Redirect(w, r, server.URL+"/feed", http.StatusFound)
+			return
+		}
+		if r.Header.Get("Authorization") == "" || r.Header.Get("Cookie") == "" {
+			t.Errorf("same-origin redirect lost credentials: %v", r.Header)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	response, err := NewRequestBuilder().
+		WithCredentialOrigin(server.URL).
+		WithUsernameAndPassword("reader", "secret").
+		WithCookie("session=secret").
+		ExecuteRequest(server.URL + "/redirect")
+	if err != nil {
+		t.Fatalf("same-origin redirect failed: %v", err)
+	}
+	response.Body.Close()
+}
+
+func TestRequestBuilder_RejectsAuthenticatedHTTPSDowngrade(t *testing.T) {
+	configureFetcherAllowPrivateNetworksOption(t, "1")
+
+	targetRequests := make(chan struct{}, 1)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetRequests <- struct{}{}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	_, err := NewRequestBuilder().
+		IgnoreTLSErrors(true).
+		WithCredentialOrigin(redirector.URL).
+		WithUsernameAndPassword("reader", "secret").
+		ExecuteRequest(redirector.URL)
+	if err == nil {
+		t.Fatal("expected authenticated HTTPS downgrade to fail")
+	}
+	select {
+	case <-targetRequests:
+		t.Fatal("downgraded redirect target received the authenticated request")
+	default:
+	}
+}
+
+func TestRequestBuilder_RejectsPerFeedProxyWhenPrivateNetworksBlocked(t *testing.T) {
+	configureFetcherAllowPrivateNetworksOption(t, "0")
+
+	proxyRequests := make(chan string, 1)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyRequests <- r.URL.String()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proxy.Close()
+
+	_, err := NewRequestBuilder().
+		WithCustomFeedProxyURL(proxy.URL).
+		ExecuteRequest("http://93.184.216.34/feed.xml")
+	if err == nil || !strings.Contains(err.Error(), "user-supplied feed proxies are disabled") {
+		t.Fatalf("expected the per-feed proxy route to be rejected, got %v", err)
+	}
+	select {
+	case requestURL := <-proxyRequests:
+		t.Fatalf("rejected per-feed proxy received request %q", requestURL)
+	default:
+	}
+}
+
+func TestRequestBuilder_AllowsPerFeedProxyWhenPrivateNetworksExplicitlyEnabled(t *testing.T) {
+	configureFetcherAllowPrivateNetworksOption(t, "1")
+
+	proxyRequests := make(chan string, 1)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyRequests <- r.URL.String()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proxy.Close()
+
+	response, err := NewRequestBuilder().
+		WithCustomFeedProxyURL(proxy.URL).
+		ExecuteRequest("http://feed.invalid/feed.xml")
+	if err != nil {
+		t.Fatalf("expected operator-approved private-network mode to allow the proxy: %v", err)
+	}
+	response.Body.Close()
+	select {
+	case requestURL := <-proxyRequests:
+		if requestURL != "http://feed.invalid/feed.xml" {
+			t.Fatalf("unexpected proxy request %q", requestURL)
+		}
+	default:
+		t.Fatal("expected request through the per-feed proxy")
+	}
+}
+
+func TestRequestBuilder_ExecuteRequestHonorsCancellation(t *testing.T) {
+	configureFetcherAllowPrivateNetworksOption(t, "1")
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := NewRequestBuilder().ExecuteRequestWithContext(ctx, server.URL)
+	if err == nil {
+		t.Fatal("expected canceled request to fail")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context cancellation, got %v", err)
 	}
 }
 

@@ -4,6 +4,7 @@
 package processor // import "miniflux.app/v2/internal/reader/processor"
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -20,7 +21,12 @@ import (
 )
 
 func fetchWatchTime(websiteURL, query string, isoDate bool) (int, error) {
+	return fetchWatchTimeContext(context.Background(), websiteURL, query, isoDate)
+}
+
+func fetchWatchTimeContext(ctx context.Context, websiteURL, query string, isoDate bool) (int, error) {
 	requestBuilder := fetcher.NewRequestBuilder().
+		WithContext(ctx).
 		WithTimeout(config.Opts.HTTPClientTimeout()).
 		WithProxyRotator(proxyrotator.ProxyRotatorInstance)
 
@@ -28,7 +34,7 @@ func fetchWatchTime(websiteURL, query string, isoDate bool) (int, error) {
 	defer responseHandler.Close()
 
 	if localizedError := responseHandler.LocalizedError(); localizedError != nil {
-		slog.Warn("Unable to fetch watch time", slog.String("website_url", websiteURL), slog.Any("error", localizedError.Error()))
+		slog.Warn("Unable to fetch watch time", slog.String("website_url", urllib.RedactedURL(websiteURL)), slog.Any("error", localizedError.Error()))
 		return 0, localizedError.Error()
 	}
 
@@ -60,33 +66,37 @@ func fetchWatchTime(websiteURL, query string, isoDate bool) (int, error) {
 }
 
 func updateEntryReadingTime(store *storage.Storage, feed *model.Feed, entry *model.Entry, entryIsNew bool, user *model.User) {
+	_ = updateEntryReadingTimeContext(context.Background(), store, feed, entry, entryIsNew, user)
+}
+
+func updateEntryReadingTimeContext(ctx context.Context, store *storage.Storage, feed *model.Feed, entry *model.Entry, entryIsNew bool, user *model.User) error {
 	if !user.ShowReadingTime {
 		slog.Debug("Skip reading time estimation for this user", slog.Int64("user_id", user.ID))
-		return
+		return nil
 	}
 
 	// Define watch time fetching scenarios
 	watchTimeScenarios := [...]struct {
 		shouldFetch func(*model.Entry) bool
-		fetchFunc   func(string) (int, error)
+		fetchFunc   func(context.Context, string) (int, error)
 		platform    string
 	}{
-		{shouldFetchYouTubeWatchTimeForSingleEntry, fetchYouTubeWatchTimeForSingleEntry, "YouTube"},
-		{shouldFetchNebulaWatchTime, fetchNebulaWatchTime, "Nebula"},
-		{shouldFetchOdyseeWatchTime, fetchOdyseeWatchTime, "Odysee"},
-		{shouldFetchBilibiliWatchTime, fetchBilibiliWatchTime, "Bilibili"},
+		{shouldFetchYouTubeWatchTimeForSingleEntry, fetchYouTubeWatchTimeForSingleEntryContext, "YouTube"},
+		{shouldFetchNebulaWatchTime, fetchNebulaWatchTimeContext, "Nebula"},
+		{shouldFetchOdyseeWatchTime, fetchOdyseeWatchTimeContext, "Odysee"},
+		{shouldFetchBilibiliWatchTime, fetchBilibiliWatchTimeContext, "Bilibili"},
 	}
 
 	// Iterate through scenarios and attempt to fetch watch time
 	for _, scenario := range watchTimeScenarios {
 		if scenario.shouldFetch(entry) {
 			if entryIsNew {
-				if watchTime, err := scenario.fetchFunc(entry.URL); err != nil {
+				if watchTime, err := scenario.fetchFunc(ctx, entry.URL); err != nil {
 					slog.Warn("Unable to fetch watch time",
 						slog.String("platform", scenario.platform),
 						slog.Int64("user_id", user.ID),
 						slog.Int64("entry_id", entry.ID),
-						slog.String("entry_url", entry.URL),
+						slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 						slog.Int64("feed_id", feed.ID),
 						slog.String("feed_url", urllib.RedactedURL(feed.FeedURL)),
 						slog.Any("error", err),
@@ -95,7 +105,16 @@ func updateEntryReadingTime(store *storage.Storage, feed *model.Feed, entry *mod
 					entry.ReadingTime = watchTime
 				}
 			} else {
-				entry.ReadingTime = store.GetReadTime(feed.ID, entry.Hash)
+				storedReadingTime, lookupErr := store.GetReadTimeContext(ctx, feed.ID, entry.Hash)
+				if lookupErr != nil {
+					slog.Warn("Unable to load stored reading time",
+						slog.Int64("feed_id", feed.ID),
+						slog.String("entry_hash", entry.Hash),
+						slog.Any("error", lookupErr),
+					)
+					return lookupErr
+				}
+				entry.ReadingTime = storedReadingTime
 			}
 			break
 		}
@@ -105,4 +124,5 @@ func updateEntryReadingTime(store *storage.Storage, feed *model.Feed, entry *mod
 	if entry.ReadingTime == 0 && entry.Content != "" {
 		entry.ReadingTime = readingtime.EstimateReadingTime(entry.Content, user.DefaultReadingSpeed, user.CJKReadingSpeed)
 	}
+	return nil
 }

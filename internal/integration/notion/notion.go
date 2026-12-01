@@ -28,6 +28,7 @@ func (c *Client) UpdateDocument(entryURL string, entryTitle string) error {
 	apiEndpoint := "https://api.notion.com/v1/blocks/" + c.pageID + "/children"
 	response, err := client.NewRequestBuilder(apiEndpoint).
 		WithMethod(http.MethodPatch).
+		WithSecretEndpoint().
 		WithJSON(&notionDocument{
 			Children: []block{
 				{
@@ -49,7 +50,7 @@ func (c *Client) UpdateDocument(entryURL string, entryTitle string) error {
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("notion: unable to update document: url=%s status=%d", apiEndpoint, response.StatusCode)
+		return fmt.Errorf("notion: unable to update document: status=%d", response.StatusCode)
 	}
 
 	return nil

@@ -8,6 +8,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -38,6 +39,11 @@ func (m *authMiddleware) serveValidated(w http.ResponseWriter, r *http.Request, 
 	var token string
 	if r.Method == http.MethodPost {
 		if err := r.ParseForm(); err != nil {
+			var maxBytesError *http.MaxBytesError
+			if errors.As(err, &maxBytesError) {
+				http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
+				return
+			}
 			slog.Warn("[GoogleReader] Could not parse request form data",
 				slog.Bool("authentication_failed", true),
 				slog.String("client_ip", clientIP),

@@ -143,6 +143,9 @@ func (s *Storage) WebAuthnCredentialsByUserID(userID int64) ([]model.WebAuthnCre
 
 		creds = append(creds, cred)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: unable to iterate WebAuthn credentials: %w", err)
+	}
 	return creds, nil
 }
 

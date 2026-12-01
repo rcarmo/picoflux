@@ -15,8 +15,9 @@ import (
 // the Push/Shutdown coordination in isolation.
 func newTestPool(workers int) *Pool {
 	p := &Pool{
-		queue: make(chan model.Job),
-		done:  make(chan struct{}),
+		queue:   make(chan model.Job),
+		done:    make(chan struct{}),
+		pending: make(map[int64]int),
 	}
 	for i := 0; i < workers; i++ {
 		p.wg.Add(1)
@@ -62,6 +63,24 @@ func TestPushDoesNotPanicWhenShuttingDown(t *testing.T) {
 
 // TestShutdownIsIdempotent ensures Shutdown can be called more than once
 // (e.g. signal handler + defer) without panicking on a double close.
+func TestPoolDeduplicatesQueuedAndInFlightFeeds(t *testing.T) {
+	p := newTestPool(0)
+	if !p.reserve(42, true) {
+		t.Fatal("first scheduler reservation was rejected")
+	}
+	if p.reserve(42, true) {
+		t.Fatal("duplicate scheduler job was reserved")
+	}
+	if !p.reserve(42, false) {
+		t.Fatal("explicit manual refresh was incorrectly deduplicated")
+	}
+	p.complete(42)
+	p.complete(42)
+	if !p.reserve(42, true) {
+		t.Fatal("completed feed could not be scheduled again")
+	}
+}
+
 func TestShutdownIsIdempotent(t *testing.T) {
 	p := newTestPool(2)
 

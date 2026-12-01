@@ -6,9 +6,13 @@ package client
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -55,6 +59,16 @@ func asJSON(data any) string {
 		panic(err)
 	}
 	return string(json)
+}
+
+type trackingBody struct {
+	io.Reader
+	closed atomic.Bool
+}
+
+func (b *trackingBody) Close() error {
+	b.closed.Store(true)
+	return nil
 }
 
 func expectRequest(
@@ -1425,5 +1439,91 @@ func TestEntryIDsWithCombinedFilter(t *testing.T) {
 	}
 	if !reflect.DeepEqual(res, expected) {
 		t.Fatalf("Expected %s, got %s", asJSON(expected), asJSON(res))
+	}
+}
+
+func TestClientDoesNotSendUnmarshalablePayload(t *testing.T) {
+	var requests atomic.Int32
+	client := NewClientWithOptions("http://mf", WithHTTPClient(newFakeHTTPClient(t, func(t *testing.T, req *http.Request) *http.Response {
+		requests.Add(1)
+		return jsonResponseFrom(t, http.StatusOK, nil, map[string]any{})
+	})))
+
+	_, err := client.request.Post(t.Context(), "/v1/test", make(chan int))
+	if err == nil || !strings.Contains(err.Error(), "marshal") {
+		t.Fatalf("expected marshal error, got %v", err)
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("request was sent %d times", got)
+	}
+}
+
+func TestClientClosesBodiesForErrorsAndIgnoredResponses(t *testing.T) {
+	for _, status := range []int{http.StatusMultipleChoices, http.StatusTeapot, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			body := &trackingBody{Reader: strings.NewReader(`{"error_message":"test"}`)}
+			client := NewClientWithOptions("http://mf", WithHTTPClient(newFakeHTTPClient(t, func(t *testing.T, req *http.Request) *http.Response {
+				return &http.Response{StatusCode: status, Body: body, Header: make(http.Header)}
+			})))
+
+			if _, err := client.request.Get(t.Context(), "/v1/test"); err == nil {
+				t.Fatal("expected HTTP error")
+			}
+			if !body.closed.Load() {
+				t.Fatal("error response body was not closed")
+			}
+		})
+	}
+
+	body := &trackingBody{Reader: strings.NewReader("unused")}
+	client := NewClientWithOptions("http://mf", WithHTTPClient(newFakeHTTPClient(t, func(t *testing.T, req *http.Request) *http.Response {
+		return &http.Response{StatusCode: http.StatusOK, Body: body, Header: make(http.Header)}
+	})))
+	if err := client.MarkAllAsReadContext(t.Context(), 42); err != nil {
+		t.Fatal(err)
+	}
+	if !body.closed.Load() {
+		t.Fatal("ignored successful response body was not closed")
+	}
+}
+
+func TestClientRejectsAuthenticatedCrossOriginRedirectWithoutMutatingHTTPClient(t *testing.T) {
+	var redirected atomic.Int32
+	var originRequests atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirected.Add(1)
+		http.Error(w, "unexpected", http.StatusInternalServerError)
+	}))
+	defer target.Close()
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if originRequests.Add(1) == 1 {
+			if user, pass, ok := r.BasicAuth(); !ok || user != "reader" || pass != "secret" {
+				t.Errorf("unexpected credentials: %q %q %t", user, pass, ok)
+			}
+		}
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	defer origin.Close()
+
+	baseClient := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error { return nil }}
+	client := NewClientWithOptions(origin.URL, WithCredentials("reader", "secret"), WithHTTPClient(baseClient))
+	_, err := client.request.Get(t.Context(), "/v1/test")
+	if err == nil || !strings.Contains(err.Error(), "different origin") {
+		t.Fatalf("expected redirect policy error, got %v", err)
+	}
+	if got := redirected.Load(); got != 0 {
+		t.Fatalf("redirect target received %d requests", got)
+	}
+	if baseClient.CheckRedirect == nil {
+		t.Fatal("supplied client was mutated")
+	}
+
+	anonymous := NewClientWithOptions(origin.URL, WithHTTPClient(baseClient))
+	_, err = anonymous.request.Get(t.Context(), "/v1/test")
+	// The custom CheckRedirect explicitly follows the redirect, so the 500 from
+	// the target is the expected final result.
+	if !errors.Is(err, ErrServerError) {
+		t.Fatalf("unexpected anonymous redirect result: %v", err)
 	}
 }

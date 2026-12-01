@@ -74,15 +74,24 @@ func (b *batchBuilder) WithLimitPerHost(limit int) *batchBuilder {
 // When limitPerHost is set, it limits the number of jobs per feed hostname to prevent overwhelming a single host.
 func (b *batchBuilder) FetchJobs() (model.JobList, error) {
 	query := `SELECT id, user_id, feed_url FROM feeds`
+	conditions := append([]string{}, b.conditions...)
+	conditions = append(conditions, `(refresh_claim_token='' OR refresh_claim_expires_at IS NULL OR datetime(refresh_claim_expires_at) <= CURRENT_TIMESTAMP)`)
+	query += " WHERE " + strings.Join(conditions, " AND ")
+	query += " ORDER BY next_check_at ASC, id ASC"
 
-	if len(b.conditions) > 0 {
-		query += " WHERE " + strings.Join(b.conditions, " AND ")
-	}
-
-	query += " ORDER BY next_check_at ASC"
-
-	if b.batchSize > 0 {
+	// A LIMIT before the per-host filter can produce a permanently under-filled
+	// batch when the oldest rows all belong to one host. Keep the SQL limit for
+	// the unbounded-per-host common case; otherwise scan a bounded window and
+	// stop as soon as the requested number of accepted jobs is reached.
+	if b.batchSize > 0 && b.limitPerHost == 0 {
 		query += " LIMIT " + strconv.Itoa(b.batchSize)
+	}
+	maxScanRows := 0
+	if b.batchSize > 0 && b.limitPerHost > 0 {
+		maxScanRows = b.batchSize*100 + 1000
+		if maxScanRows > 1_000_000 {
+			maxScanRows = 1_000_000
+		}
 	}
 
 	rows, err := b.db.Query(query, b.args...)
@@ -103,6 +112,7 @@ func (b *batchBuilder) FetchJobs() (model.JobList, error) {
 		}
 
 		nbRows++
+		scanLimitReached := maxScanRows > 0 && nbRows >= maxScanRows
 
 		if b.limitPerHost > 0 {
 			feedHostname := urllib.Domain(job.FeedURL)
@@ -114,12 +124,21 @@ func (b *batchBuilder) FetchJobs() (model.JobList, error) {
 					slog.Int("current", hosts[feedHostname]),
 				)
 				nbSkippedFeeds++
+				if scanLimitReached {
+					break
+				}
 				continue
 			}
 			hosts[feedHostname]++
 		}
 
 		jobs = append(jobs, job)
+		if b.batchSize > 0 && len(jobs) >= b.batchSize {
+			break
+		}
+		if scanLimitReached {
+			break
+		}
 	}
 
 	if err := rows.Err(); err != nil {

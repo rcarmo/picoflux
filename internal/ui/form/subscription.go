@@ -16,6 +16,7 @@ import (
 type SubscriptionForm struct {
 	CategoryID                  int64
 	URL                         string
+	CredentialOrigin            string
 	UserAgent                   string
 	Cookie                      string
 	Username                    string
@@ -42,6 +43,9 @@ func (s *SubscriptionForm) Validate() *locale.LocalizedError {
 	}
 
 	if !urllib.IsAbsoluteURL(s.URL) {
+		return locale.NewLocalizedError("error.invalid_feed_url")
+	}
+	if s.CredentialOrigin != "" && !urllib.IsAbsoluteURL(s.CredentialOrigin) {
 		return locale.NewLocalizedError("error.invalid_feed_url")
 	}
 
@@ -85,6 +89,7 @@ func NewSubscriptionForm(r *http.Request) *SubscriptionForm {
 
 	return &SubscriptionForm{
 		URL:                         r.FormValue("url"),
+		CredentialOrigin:            r.FormValue("credential_origin"),
 		CategoryID:                  int64(categoryID),
 		Crawler:                     r.FormValue("crawler") == "1",
 		IgnoreEntryUpdates:          r.FormValue("ignore_entry_updates") == "1",

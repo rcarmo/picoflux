@@ -4,6 +4,7 @@
 package storage // import "miniflux.app/v2/internal/storage"
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -78,10 +79,18 @@ func (s *Storage) FeedURLExists(userID int64, feedURL string) bool {
 
 // AnotherFeedURLExists returns true if another feed with the same URL exists for the user.
 func (s *Storage) AnotherFeedURLExists(userID, feedID int64, feedURL string) bool {
+	exists, _ := s.AnotherFeedURLExistsContext(context.Background(), userID, feedID, feedURL)
+	return exists
+}
+
+// AnotherFeedURLExistsContext checks URL uniqueness while observing refresh cancellation.
+func (s *Storage) AnotherFeedURLExistsContext(ctx context.Context, userID, feedID int64, feedURL string) (bool, error) {
 	var result bool
 	query := `SELECT true FROM feeds WHERE id <> $1 AND user_id=$2 AND feed_url=$3 LIMIT 1`
-	s.db.QueryRow(query, feedID, userID, feedURL).Scan(&result)
-	return result
+	if err := s.db.QueryRowContext(ctx, query, feedID, userID, feedURL).Scan(&result); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf(`store: unable to check duplicate feed URL: %w`, err)
+	}
+	return result, nil
 }
 
 // CountAllFeeds returns the number of feeds keyed by enabled, disabled, and total.
@@ -103,7 +112,7 @@ func (s *Storage) CountAllFeeds() (map[string]int64, error) {
 		var count int64
 
 		if err := rows.Scan(&disabled, &count); err != nil {
-			continue
+			return nil, fmt.Errorf("storage: unable to scan feed count: %w", err)
 		}
 
 		if disabled {
@@ -113,6 +122,9 @@ func (s *Storage) CountAllFeeds() (map[string]int64, error) {
 		}
 	}
 
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: unable to iterate feed counts: %w", err)
+	}
 	results["total"] = results["disabled"] + results["enabled"]
 	return results, nil
 }
@@ -175,6 +187,11 @@ func (s *Storage) FeedsByCategoryWithCounters(userID, categoryID int64) (model.F
 
 // WeeklyFeedEntryCount returns the weekly entry count for a feed.
 func (s *Storage) WeeklyFeedEntryCount(userID, feedID int64) (int, error) {
+	return s.WeeklyFeedEntryCountContext(context.Background(), userID, feedID)
+}
+
+// WeeklyFeedEntryCountContext is the cancellation-aware refresh scheduler form.
+func (s *Storage) WeeklyFeedEntryCountContext(ctx context.Context, userID, feedID int64) (int, error) {
 	// Calculate a virtual weekly count based on the average updating frequency.
 	// This helps after just adding a high volume feed.
 	// Return 0 when the 'count(*)' is zero(0) or one(1).
@@ -193,7 +210,7 @@ func (s *Storage) WeeklyFeedEntryCount(userID, feedID int64) (int, error) {
 	`
 
 	var weeklyCount int
-	err := s.db.QueryRow(query, userID, feedID).Scan(&weeklyCount)
+	err := s.db.QueryRowContext(ctx, query, userID, feedID).Scan(&weeklyCount)
 
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -207,7 +224,12 @@ func (s *Storage) WeeklyFeedEntryCount(userID, feedID int64) (int, error) {
 
 // FeedByID returns the feed with the given ID.
 func (s *Storage) FeedByID(userID, feedID int64) (*model.Feed, error) {
-	feed, err := s.NewFeedQueryBuilder(userID).
+	return s.FeedByIDContext(context.Background(), userID, feedID)
+}
+
+// FeedByIDContext fetches a feed while observing refresh cancellation.
+func (s *Storage) FeedByIDContext(ctx context.Context, userID, feedID int64) (*model.Feed, error) {
+	feed, err := s.NewFeedQueryBuilderContext(ctx, userID).
 		WithFeedID(feedID).
 		GetFeed()
 
@@ -223,6 +245,12 @@ func (s *Storage) FeedByID(userID, feedID int64) (*model.Feed, error) {
 
 // CreateFeed creates a new feed.
 func (s *Storage) CreateFeed(feed *model.Feed) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf(`store: unable to start feed transaction: %v`, err)
+	}
+	defer tx.Rollback()
+
 	sql := `
 		INSERT INTO feeds (
 			feed_url,
@@ -263,7 +291,7 @@ func (s *Storage) CreateFeed(feed *model.Feed) error {
 		RETURNING
 			id
 	`
-	err := s.db.QueryRow(
+	err = tx.QueryRow(
 		sql,
 		feed.FeedURL,
 		feed.SiteURL,
@@ -306,38 +334,98 @@ func (s *Storage) CreateFeed(feed *model.Feed) error {
 		entry.FeedID = feed.ID
 		entry.UserID = feed.UserID
 
-		tx, err := s.db.Begin()
-		if err != nil {
-			return fmt.Errorf(`store: unable to start transaction: %v`, err)
-		}
-
 		entryExists, err := s.entryExists(tx, entry)
 		if err != nil {
-			if rollbackErr := tx.Rollback(); rollbackErr != nil {
-				return fmt.Errorf(`store: unable to rollback transaction: %v (rolled back due to: %v)`, rollbackErr, err)
-			}
 			return err
 		}
 
 		if !entryExists {
 			if err := s.createEntry(tx, entry); err != nil {
-				if rollbackErr := tx.Rollback(); rollbackErr != nil {
-					return fmt.Errorf(`store: unable to rollback transaction: %v (rolled back due to: %v)`, rollbackErr, err)
-				}
 				return err
 			}
 		}
-
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf(`store: unable to commit transaction: %v`, err)
-		}
 	}
 
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf(`store: unable to commit feed transaction: %v`, err)
+	}
 	return nil
 }
 
+type feedUpdateExecutor interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
 // UpdateFeed updates an existing feed.
-func (s *Storage) UpdateFeed(feed *model.Feed) (err error) {
+func (s *Storage) UpdateFeed(feed *model.Feed) error {
+	return s.updateFeed(s.db, feed)
+}
+
+// UpdateFeedWithClaim updates a feed only while claimToken still owns the
+// refresh lease. The transaction fence prevents stale workers from overwriting
+// a successor's refresh result.
+func (s *Storage) UpdateFeedWithClaim(feed *model.Feed, claimToken string, lease time.Duration) error {
+	return s.UpdateFeedWithClaimContext(context.Background(), feed, claimToken, lease)
+}
+
+// UpdateFeedWithClaimContext updates only refresh-owned metadata under the
+// claim fence. It intentionally never writes user-editable feed settings.
+func (s *Storage) UpdateFeedWithClaimContext(ctx context.Context, feed *model.Feed, claimToken string, lease time.Duration) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf(`store: unable to start feed update transaction: %v`, err)
+	}
+	defer tx.Rollback()
+
+	if err := fenceFeedRefreshTransaction(tx, feed.UserID, feed.ID, claimToken, lease); err != nil {
+		return err
+	}
+	if err := s.updateFeedRefreshMetadata(tx, feed); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf(`store: unable to commit feed update transaction: %v`, err)
+	}
+	return nil
+}
+
+func (s *Storage) updateFeedRefreshMetadata(executor feedUpdateExecutor, feed *model.Feed) error {
+	result, err := executor.Exec(`
+		UPDATE feeds
+		SET
+			etag_header=$1,
+			last_modified_header=$2,
+			checked_at=$3,
+			parsing_error_msg=$4,
+			parsing_error_count=$5,
+			next_check_at=$6,
+			language=$7
+		WHERE id=$8 AND user_id=$9
+	`,
+		feed.EtagHeader,
+		feed.LastModifiedHeader,
+		feed.CheckedAt,
+		feed.ParsingErrorMsg,
+		feed.ParsingErrorCount,
+		feed.NextCheckAt,
+		feed.Language,
+		feed.ID,
+		feed.UserID,
+	)
+	if err != nil {
+		return fmt.Errorf(`store: unable to update refreshed feed #%d: %v`, feed.ID, err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf(`store: unable to inspect refreshed feed update #%d: %v`, feed.ID, err)
+	}
+	if count != 1 {
+		return fmt.Errorf(`store: refreshed feed update affected %d rows for feed #%d`, count, feed.ID)
+	}
+	return nil
+}
+
+func (s *Storage) updateFeed(executor feedUpdateExecutor, feed *model.Feed) error {
 	query := `
 		UPDATE
 			feeds
@@ -385,7 +473,7 @@ func (s *Storage) UpdateFeed(feed *model.Feed) (err error) {
 		WHERE
 			id=$41 AND user_id=$42
 	`
-	_, err = s.db.Exec(query,
+	_, err := executor.Exec(query,
 		feed.FeedURL,
 		feed.SiteURL,
 		feed.Title,
@@ -437,7 +525,37 @@ func (s *Storage) UpdateFeed(feed *model.Feed) (err error) {
 }
 
 // UpdateFeedError persists the parsing error fields for the given feed.
-func (s *Storage) UpdateFeedError(feed *model.Feed) (err error) {
+func (s *Storage) UpdateFeedError(feed *model.Feed) error {
+	return s.updateFeedError(s.db, feed)
+}
+
+// UpdateFeedErrorWithClaim persists failure state under the same refresh fence
+// as successful refreshes.
+func (s *Storage) UpdateFeedErrorWithClaim(feed *model.Feed, claimToken string, lease time.Duration) error {
+	return s.UpdateFeedErrorWithClaimContext(context.Background(), feed, claimToken, lease)
+}
+
+// UpdateFeedErrorWithClaimContext is the cancellation-aware persistence path.
+func (s *Storage) UpdateFeedErrorWithClaimContext(ctx context.Context, feed *model.Feed, claimToken string, lease time.Duration) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf(`store: unable to start feed error transaction: %v`, err)
+	}
+	defer tx.Rollback()
+
+	if err := fenceFeedRefreshTransaction(tx, feed.UserID, feed.ID, claimToken, lease); err != nil {
+		return err
+	}
+	if err := s.updateFeedError(tx, feed); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf(`store: unable to commit feed error transaction: %v`, err)
+	}
+	return nil
+}
+
+func (s *Storage) updateFeedError(executor feedUpdateExecutor, feed *model.Feed) error {
 	query := `
 		UPDATE
 			feeds
@@ -449,7 +567,7 @@ func (s *Storage) UpdateFeedError(feed *model.Feed) (err error) {
 		WHERE
 			id=$5 AND user_id=$6
 	`
-	_, err = s.db.Exec(query,
+	result, err := executor.Exec(query,
 		feed.ParsingErrorMsg,
 		feed.ParsingErrorCount,
 		feed.CheckedAt,
@@ -459,6 +577,13 @@ func (s *Storage) UpdateFeedError(feed *model.Feed) (err error) {
 	)
 	if err != nil {
 		return fmt.Errorf(`store: unable to update feed error #%d (%s): %v`, feed.ID, feed.FeedURL, err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf(`store: unable to inspect feed error update #%d: %v`, feed.ID, err)
+	}
+	if count != 1 {
+		return fmt.Errorf(`store: feed error update affected %d rows for feed #%d`, count, feed.ID)
 	}
 
 	return nil

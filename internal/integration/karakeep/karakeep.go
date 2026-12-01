@@ -99,9 +99,9 @@ func (c *Client) attachTags(entryID string) error {
 
 		var errResponse errorResponse
 		if err := json.Unmarshal(tagResponseBody, &errResponse); err != nil {
-			return fmt.Errorf("karakeep: unable to parse tag error response: status=%d body=%s", tagResponse.StatusCode, string(tagResponseBody))
+			return fmt.Errorf("karakeep: unable to parse tag error response: status=%d body=%s", tagResponse.StatusCode, client.SafeResponseDiagnostic(tagResponseBody))
 		}
-		return fmt.Errorf("karakeep: failed to attach tags: status=%d errorcode=%s %s", tagResponse.StatusCode, errResponse.Code, errResponse.Error)
+		return fmt.Errorf("karakeep: failed to attach tags: status=%d errorcode=%s %s", tagResponse.StatusCode, client.SafeResponseDiagnostic([]byte(errResponse.Code)), client.SafeResponseDiagnostic([]byte(errResponse.Error)))
 	}
 
 	return nil
@@ -143,9 +143,9 @@ func (c *Client) SaveURL(entryURL string) error {
 	if resp.StatusCode != http.StatusCreated {
 		var errResponse errorResponse
 		if err := json.Unmarshal(responseBody, &errResponse); err != nil {
-			return fmt.Errorf("karakeep: unable to parse error response: status=%d body=%s", resp.StatusCode, string(responseBody))
+			return fmt.Errorf("karakeep: unable to parse error response: status=%d body=%s", resp.StatusCode, client.SafeResponseDiagnostic(responseBody))
 		}
-		return fmt.Errorf("karakeep: failed to save URL: status=%d errorcode=%s %s", resp.StatusCode, errResponse.Code, errResponse.Error)
+		return fmt.Errorf("karakeep: failed to save URL: status=%d errorcode=%s %s", resp.StatusCode, client.SafeResponseDiagnostic([]byte(errResponse.Code)), client.SafeResponseDiagnostic([]byte(errResponse.Error)))
 	}
 
 	var response saveURLResponse

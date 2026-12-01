@@ -4,6 +4,8 @@
 package processor // import "miniflux.app/v2/internal/reader/processor"
 
 import (
+	"context"
+
 	"miniflux.app/v2/internal/config"
 	"miniflux.app/v2/internal/model"
 	"miniflux.app/v2/internal/urllib"
@@ -18,5 +20,9 @@ func shouldFetchOdyseeWatchTime(entry *model.Entry) bool {
 }
 
 func fetchOdyseeWatchTime(websiteURL string) (int, error) {
-	return fetchWatchTime(websiteURL, `meta[property="og:video:duration"]`, false)
+	return fetchOdyseeWatchTimeContext(context.Background(), websiteURL)
+}
+
+func fetchOdyseeWatchTimeContext(ctx context.Context, websiteURL string) (int, error) {
+	return fetchWatchTimeContext(ctx, websiteURL, `meta[property="og:video:duration"]`, false)
 }

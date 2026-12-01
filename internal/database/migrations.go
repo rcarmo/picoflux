@@ -5,6 +5,7 @@ package database // import "miniflux.app/v2/internal/database"
 
 import (
 	"database/sql"
+	"fmt"
 )
 
 // schemaVersion is derived from the number of migrations.
@@ -95,6 +96,44 @@ var migrations = []func(tx *sql.Tx) error{
 		`)
 		return err
 	},
+	// v7: persist recoverable, fenced feed-refresh claims. The token prevents an
+	// expired worker from releasing or updating work claimed by a successor.
+	func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			ALTER TABLE feeds ADD COLUMN refresh_claim_token TEXT NOT NULL DEFAULT '';
+			ALTER TABLE feeds ADD COLUMN refresh_claim_expires_at TIMESTAMP;
+			CREATE INDEX feeds_refresh_claim_expiry_idx
+				ON feeds (refresh_claim_expires_at);
+		`)
+		return err
+	},
+	// v8: category lookups and validators are case-insensitive, so make the
+	// database enforce the same invariant. Existing collisions are reported
+	// without renaming or deleting data; operators can resolve them explicitly.
+	func(tx *sql.Tx) error {
+		var duplicateCount int
+		if err := tx.QueryRow(`
+			SELECT count(*) FROM (
+				SELECT user_id, lower(title)
+				FROM categories
+				GROUP BY user_id, lower(title)
+				HAVING count(*) > 1
+			)
+		`).Scan(&duplicateCount); err != nil {
+			return err
+		}
+		if duplicateCount > 0 {
+			return fmt.Errorf("cannot enforce case-insensitive category uniqueness: %d user/title group(s) contain collisions; reconcile the categories manually and retry", duplicateCount)
+		}
+
+		_, err := tx.Exec(`
+			CREATE UNIQUE INDEX categories_user_title_nocase_idx
+				ON categories (user_id, lower(title));
+		`)
+		return err
+	},
+	// v9: rewrite API and Fever credentials as non-reusable SHA-256 digests.
+	migrateCredentialDigests,
 }
 
 const schemaSQLite = `

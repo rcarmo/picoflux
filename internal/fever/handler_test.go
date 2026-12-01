@@ -124,6 +124,33 @@ func TestFeverItemsAndMarksSQLite(t *testing.T) {
 		t.Fatalf("only the older item should be read, got %+v", entries)
 	}
 
+	for _, params := range []string{
+		"mark=feed&as=read&id=" + strconv.FormatInt(feed.ID, 10),
+		"mark=feed&as=read&id=" + strconv.FormatInt(feed.ID, 10) + "&before=invalid",
+		"mark=group&as=read&id=" + strconv.FormatInt(category.ID, 10),
+		"mark=group&as=read&id=" + strconv.FormatInt(category.ID, 10) + "&before=-1",
+	} {
+		if err := store.SetEntriesStatus(user.ID, []int64{newerID, olderID}, model.EntryStatusUnread); err != nil {
+			t.Fatal(err)
+		}
+		mark(params)
+		for _, entry := range getItems("items", newerID, olderID) {
+			if entry.IsRead != 1 {
+				t.Fatalf("%s should treat omitted/invalid before as all current items, got %+v", params, entry)
+			}
+		}
+	}
+
+	if err := store.SetEntriesStatus(user.ID, []int64{newerID, olderID}, model.EntryStatusUnread); err != nil {
+		t.Fatal(err)
+	}
+	mark("mark=feed&as=read&id=-1&before=invalid")
+	for _, entry := range getItems("items", newerID, olderID) {
+		if entry.IsRead != 0 {
+			t.Fatalf("invalid feed ID changed an item: %+v", entry)
+		}
+	}
+
 	for _, update := range []struct {
 		state string
 		want  int

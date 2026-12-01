@@ -4,6 +4,7 @@
 package storage // import "miniflux.app/v2/internal/storage"
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -35,12 +36,15 @@ func (s *Storage) CountAllEntries() (map[string]int64, error) {
 		var count int64
 
 		if err := rows.Scan(&status, &count); err != nil {
-			continue
+			return nil, fmt.Errorf("storage: unable to scan entry count: %w", err)
 		}
 
 		results[status] = count
 	}
 
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: unable to iterate entry counts: %w", err)
+	}
 	results["total"] = results[model.EntryStatusUnread] + results[model.EntryStatusRead]
 	return results, nil
 }
@@ -269,6 +273,12 @@ func (s *Storage) InsertEntryForFeed(userID, feedID int64, entry *model.Entry) (
 }
 
 func (s *Storage) IsNewEntry(feedID int64, entryHash string) bool {
+	isNew, _ := s.IsNewEntryContext(context.Background(), feedID, entryHash)
+	return isNew
+}
+
+// IsNewEntryContext is the cancellation-aware form used during feed processing.
+func (s *Storage) IsNewEntryContext(ctx context.Context, feedID int64, entryHash string) (bool, error) {
 	// An entry is new only if it is neither stored nor tombstoned; otherwise
 	// callers (such as the crawler) would do expensive work on every refresh
 	// for items that will be discarded.
@@ -281,15 +291,23 @@ func (s *Storage) IsNewEntry(feedID int64, entryHash string) bool {
 			)
 	`
 	var known bool
-	s.db.QueryRow(query, feedID, entryHash).Scan(&known)
-	return !known
+	if err := s.db.QueryRowContext(ctx, query, feedID, entryHash).Scan(&known); err != nil {
+		return false, err
+	}
+	return !known, nil
 }
 
 func (s *Storage) GetReadTime(feedID int64, entryHash string) int {
+	result, _ := s.GetReadTimeContext(context.Background(), feedID, entryHash)
+	return result
+}
+
+// GetReadTimeContext is the cancellation-aware reading-time lookup.
+func (s *Storage) GetReadTimeContext(ctx context.Context, feedID int64, entryHash string) (int, error) {
 	var result int
 
 	// Note: This query uses entries_feed_id_hash_key index
-	s.db.QueryRow(
+	err := s.db.QueryRowContext(ctx,
 		`SELECT
 			reading_time
 		FROM
@@ -301,52 +319,96 @@ func (s *Storage) GetReadTime(feedID int64, entryHash string) int {
 		feedID,
 		entryHash,
 	).Scan(&result)
-	return result
+	return result, err
 }
 
-// RefreshFeedEntries updates feed entries while refreshing a feed.
-func (s *Storage) RefreshFeedEntries(userID, feedID int64, entries model.Entries, updateExistingEntries bool) (newEntries model.Entries, err error) {
+// RefreshFeedEntries updates all feed entries in one atomic batch.
+func (s *Storage) RefreshFeedEntries(userID, feedID int64, entries model.Entries, updateExistingEntries bool) (model.Entries, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf(`store: unable to start entry refresh transaction: %v`, err)
+	}
+	defer tx.Rollback()
+
+	newEntries, err := s.refreshFeedEntries(tx, userID, feedID, entries, updateExistingEntries)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf(`store: unable to commit entry refresh transaction: %v`, err)
+	}
+	return newEntries, nil
+}
+
+// RefreshFeedEntriesWithClaim is RefreshFeedEntries with a database fence that
+// rejects writes from a refresh worker whose lease was acquired by a successor.
+func (s *Storage) RefreshFeedEntriesWithClaim(userID, feedID int64, entries model.Entries, updateExistingEntries bool, claimToken string, lease time.Duration) (model.Entries, error) {
+	return s.RefreshFeedEntriesWithClaimContext(context.Background(), userID, feedID, entries, updateExistingEntries, claimToken, lease)
+}
+
+// RefreshFeedEntriesWithClaimContext is the cancellation-aware form used by workers.
+func (s *Storage) RefreshFeedEntriesWithClaimContext(ctx context.Context, userID, feedID int64, entries model.Entries, updateExistingEntries bool, claimToken string, lease time.Duration) (model.Entries, error) {
+	return s.CommitFeedRefreshWithClaimContext(ctx, nil, userID, feedID, entries, updateExistingEntries, claimToken, lease)
+}
+
+// CommitFeedRefreshWithClaimContext atomically writes a refresh's entry and
+// enclosure changes, FTS trigger work, and refresh-owned feed metadata. Network
+// I/O must happen outside this transaction. Feed settings edited by users are
+// deliberately not included in the metadata update.
+func (s *Storage) CommitFeedRefreshWithClaimContext(ctx context.Context, feed *model.Feed, userID, feedID int64, entries model.Entries, updateExistingEntries bool, claimToken string, lease time.Duration) (model.Entries, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf(`store: unable to start feed refresh transaction: %v`, err)
+	}
+	defer tx.Rollback()
+
+	if err := fenceFeedRefreshTransaction(tx, userID, feedID, claimToken, lease); err != nil {
+		return nil, err
+	}
+	newEntries, err := s.refreshFeedEntries(tx, userID, feedID, entries, updateExistingEntries)
+	if err != nil {
+		return nil, err
+	}
+	if feed != nil {
+		if feed.UserID != userID || feed.ID != feedID {
+			return nil, fmt.Errorf("store: feed refresh identity mismatch: user=%d feed=%d", feed.UserID, feed.ID)
+		}
+		if err := s.updateFeedRefreshMetadata(tx, feed); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf(`store: unable to commit feed refresh transaction: %v`, err)
+	}
+	return newEntries, nil
+}
+
+func (s *Storage) refreshFeedEntries(tx *sql.Tx, userID, feedID int64, entries model.Entries, updateExistingEntries bool) (newEntries model.Entries, err error) {
 	for _, entry := range entries {
 		entry.UserID = userID
 		entry.FeedID = feedID
 
-		tx, err := s.db.Begin()
-		if err != nil {
-			return nil, fmt.Errorf(`store: unable to start transaction: %v`, err)
-		}
-
 		entryExists, err := s.entryExists(tx, entry)
 		if err != nil {
-			if rollbackErr := tx.Rollback(); rollbackErr != nil {
-				return nil, fmt.Errorf(`store: unable to rollback transaction: %v (rolled back due to: %v)`, rollbackErr, err)
-			}
 			return nil, err
 		}
 
 		if entryExists {
 			if updateExistingEntries {
-				err = s.updateEntry(tx, entry)
+				if err := s.updateEntry(tx, entry); err != nil {
+					return nil, err
+				}
 			}
-		} else {
-			err = s.createEntry(tx, entry)
-			switch {
-			case errors.Is(err, ErrEntryTombstoned):
-				err = nil
-			case err == nil:
-				newEntries = append(newEntries, entry)
-			}
+			continue
 		}
 
-		if err != nil {
-			if rollbackErr := tx.Rollback(); rollbackErr != nil {
-				return nil, fmt.Errorf(`store: unable to rollback transaction: %v (rolled back due to: %v)`, rollbackErr, err)
+		if err := s.createEntry(tx, entry); err != nil {
+			if errors.Is(err, ErrEntryTombstoned) {
+				continue
 			}
 			return nil, err
 		}
-
-		if err := tx.Commit(); err != nil {
-			return nil, fmt.Errorf(`store: unable to commit transaction: %v`, err)
-		}
+		newEntries = append(newEntries, entry)
 	}
 
 	return newEntries, nil

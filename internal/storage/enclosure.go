@@ -55,6 +55,9 @@ func (s *Storage) EnclosuresByEntryID(entryID int64) (model.EnclosureList, error
 
 		enclosures = append(enclosures, &enclosure)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf(`store: unable to iterate enclosures: %v`, err)
+	}
 
 	return enclosures, nil
 }
@@ -100,6 +103,9 @@ func (s *Storage) EnclosuresByEntryIDs(entryIDs []int64) (map[int64]model.Enclos
 		}
 
 		enclosuresMap[enclosure.EntryID] = append(enclosuresMap[enclosure.EntryID], &enclosure)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: unable to iterate enclosures: %w", err)
 	}
 
 	return enclosuresMap, nil

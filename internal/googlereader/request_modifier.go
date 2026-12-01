@@ -6,6 +6,7 @@ package googlereader // import "miniflux.app/v2/internal/googlereader"
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"miniflux.app/v2/internal/http/request"
@@ -65,8 +66,12 @@ func parseStreamFilterFromRequest(r *http.Request) (requestModifiers, error) {
 	}
 
 	streamOrder := request.QueryStringParam(r, paramStreamOrder, "d")
-	if streamOrder == "o" {
+	switch streamOrder {
+	case "d":
+	case "o":
 		result.SortDirection = "asc"
+	default:
+		return requestModifiers{}, fmt.Errorf("googlereader: invalid stream order %q", streamOrder)
 	}
 	var err error
 	result.Streams, err = getStreams(request.QueryStringParamList(r, paramStreamID), userID)
@@ -83,9 +88,41 @@ func parseStreamFilterFromRequest(r *http.Request) (requestModifiers, error) {
 		return requestModifiers{}, err
 	}
 
-	result.Count = request.QueryIntParam(r, paramStreamMaxItems, 0)
-	result.Offset = request.QueryIntParam(r, paramContinuation, 0)
-	result.StartTime = request.QueryInt64Param(r, paramStreamStartTime, int64(0))
-	result.StopTime = request.QueryInt64Param(r, paramStreamStopTime, int64(0))
+	if result.Count, err = queryNonNegativeInt(r, paramStreamMaxItems); err != nil {
+		return requestModifiers{}, err
+	}
+	if result.Offset, err = queryNonNegativeInt(r, paramContinuation); err != nil {
+		return requestModifiers{}, err
+	}
+	if result.StartTime, err = queryNonNegativeInt64(r, paramStreamStartTime); err != nil {
+		return requestModifiers{}, err
+	}
+	if result.StopTime, err = queryNonNegativeInt64(r, paramStreamStopTime); err != nil {
+		return requestModifiers{}, err
+	}
 	return result, nil
+}
+
+func queryNonNegativeInt(r *http.Request, name string) (int, error) {
+	value := r.URL.Query().Get(name)
+	if value == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseUint(value, 10, 0)
+	if err != nil {
+		return 0, fmt.Errorf("googlereader: invalid %s %q", name, value)
+	}
+	return int(n), nil
+}
+
+func queryNonNegativeInt64(r *http.Request, name string) (int64, error) {
+	value := r.URL.Query().Get(name)
+	if value == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("googlereader: invalid %s %q", name, value)
+	}
+	return n, nil
 }

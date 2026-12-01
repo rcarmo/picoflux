@@ -49,6 +49,9 @@ func (h *handler) submitSubscription(w http.ResponseWriter, r *http.Request) {
 		response.HTML(w, r, v.Render("add_subscription"))
 		return
 	}
+	if subscriptionForm.CredentialOrigin == "" {
+		subscriptionForm.CredentialOrigin = subscriptionForm.URL
+	}
 
 	var rssBridgeURL string
 	var rssBridgeToken string
@@ -66,6 +69,7 @@ func (h *handler) submitSubscription(w http.ResponseWriter, r *http.Request) {
 		WithUserAgent(subscriptionForm.UserAgent, config.Opts.HTTPClientUserAgent()).
 		WithCookie(subscriptionForm.Cookie).
 		WithUsernameAndPassword(subscriptionForm.Username, subscriptionForm.Password).
+		WithCredentialOrigin(subscriptionForm.CredentialOrigin).
 		IgnoreTLSErrors(subscriptionForm.AllowSelfSignedCertificates).
 		DisableHTTP2(subscriptionForm.DisableHTTP2)
 
@@ -89,34 +93,35 @@ func (h *handler) submitSubscription(w http.ResponseWriter, r *http.Request) {
 		v.Set("errorMessage", locale.NewLocalizedError("error.subscription_not_found").Translate(user.Language))
 		response.HTML(w, r, v.Render("add_subscription"))
 	case n == 1 && subscriptionFinder.IsFeedAlreadyDownloaded():
+		scopedForm := scopeSubscriptionCredentials(subscriptionForm, subscriptions[0].URL, true)
 		feed, localizedError := feedHandler.CreateFeedFromSubscriptionDiscovery(h.store, user.ID, &model.FeedCreationRequestFromSubscriptionDiscovery{
 			Content:      subscriptionFinder.FeedResponseInfo().Content,
 			ETag:         subscriptionFinder.FeedResponseInfo().ETag,
 			LastModified: subscriptionFinder.FeedResponseInfo().LastModified,
 			FeedCreationRequest: model.FeedCreationRequest{
-				CategoryID:                  subscriptionForm.CategoryID,
-				FeedURL:                     subscriptions[0].URL,
-				AllowSelfSignedCertificates: subscriptionForm.AllowSelfSignedCertificates,
-				Crawler:                     subscriptionForm.Crawler,
-				IgnoreEntryUpdates:          subscriptionForm.IgnoreEntryUpdates,
-				UserAgent:                   subscriptionForm.UserAgent,
-				Cookie:                      subscriptionForm.Cookie,
-				Username:                    subscriptionForm.Username,
-				Password:                    subscriptionForm.Password,
-				ScraperRules:                subscriptionForm.ScraperRules,
-				RewriteRules:                subscriptionForm.RewriteRules,
-				UrlRewriteRules:             subscriptionForm.UrlRewriteRules,
-				BlocklistRules:              subscriptionForm.BlocklistRules,
-				KeeplistRules:               subscriptionForm.KeeplistRules,
-				KeepFilterEntryRules:        subscriptionForm.KeepFilterEntryRules,
-				BlockFilterEntryRules:       subscriptionForm.BlockFilterEntryRules,
-				FetchViaProxy:               subscriptionForm.FetchViaProxy,
-				DisableHTTP2:                subscriptionForm.DisableHTTP2,
-				ProxyURL:                    subscriptionForm.ProxyURL,
+				CategoryID:                  scopedForm.CategoryID,
+				FeedURL:                     scopedForm.URL,
+				AllowSelfSignedCertificates: scopedForm.AllowSelfSignedCertificates,
+				Crawler:                     scopedForm.Crawler,
+				IgnoreEntryUpdates:          scopedForm.IgnoreEntryUpdates,
+				UserAgent:                   scopedForm.UserAgent,
+				Cookie:                      scopedForm.Cookie,
+				Username:                    scopedForm.Username,
+				Password:                    scopedForm.Password,
+				ScraperRules:                scopedForm.ScraperRules,
+				RewriteRules:                scopedForm.RewriteRules,
+				UrlRewriteRules:             scopedForm.UrlRewriteRules,
+				BlocklistRules:              scopedForm.BlocklistRules,
+				KeeplistRules:               scopedForm.KeeplistRules,
+				KeepFilterEntryRules:        scopedForm.KeepFilterEntryRules,
+				BlockFilterEntryRules:       scopedForm.BlockFilterEntryRules,
+				FetchViaProxy:               scopedForm.FetchViaProxy,
+				DisableHTTP2:                scopedForm.DisableHTTP2,
+				ProxyURL:                    scopedForm.ProxyURL,
 			},
 		})
 		if localizedError != nil {
-			v.Set("form", subscriptionForm)
+			v.Set("form", scopedForm)
 			v.Set("errorMessage", localizedError.Translate(user.Language))
 			response.HTML(w, r, v.Render("add_subscription"))
 			return
@@ -124,29 +129,30 @@ func (h *handler) submitSubscription(w http.ResponseWriter, r *http.Request) {
 
 		response.HTMLRedirect(w, r, h.routePath("/feed/%d/entries", feed.ID))
 	case n == 1 && !subscriptionFinder.IsFeedAlreadyDownloaded():
+		scopedForm := scopeSubscriptionCredentials(subscriptionForm, subscriptions[0].URL, false)
 		feed, localizedError := feedHandler.CreateFeed(h.store, user.ID, &model.FeedCreationRequest{
-			CategoryID:                  subscriptionForm.CategoryID,
-			FeedURL:                     subscriptions[0].URL,
-			Crawler:                     subscriptionForm.Crawler,
-			IgnoreEntryUpdates:          subscriptionForm.IgnoreEntryUpdates,
-			AllowSelfSignedCertificates: subscriptionForm.AllowSelfSignedCertificates,
-			UserAgent:                   subscriptionForm.UserAgent,
-			Cookie:                      subscriptionForm.Cookie,
-			Username:                    subscriptionForm.Username,
-			Password:                    subscriptionForm.Password,
-			ScraperRules:                subscriptionForm.ScraperRules,
-			RewriteRules:                subscriptionForm.RewriteRules,
-			UrlRewriteRules:             subscriptionForm.UrlRewriteRules,
-			BlocklistRules:              subscriptionForm.BlocklistRules,
-			KeeplistRules:               subscriptionForm.KeeplistRules,
-			KeepFilterEntryRules:        subscriptionForm.KeepFilterEntryRules,
-			BlockFilterEntryRules:       subscriptionForm.BlockFilterEntryRules,
-			FetchViaProxy:               subscriptionForm.FetchViaProxy,
-			DisableHTTP2:                subscriptionForm.DisableHTTP2,
-			ProxyURL:                    subscriptionForm.ProxyURL,
+			CategoryID:                  scopedForm.CategoryID,
+			FeedURL:                     scopedForm.URL,
+			Crawler:                     scopedForm.Crawler,
+			IgnoreEntryUpdates:          scopedForm.IgnoreEntryUpdates,
+			AllowSelfSignedCertificates: scopedForm.AllowSelfSignedCertificates,
+			UserAgent:                   scopedForm.UserAgent,
+			Cookie:                      scopedForm.Cookie,
+			Username:                    scopedForm.Username,
+			Password:                    scopedForm.Password,
+			ScraperRules:                scopedForm.ScraperRules,
+			RewriteRules:                scopedForm.RewriteRules,
+			UrlRewriteRules:             scopedForm.UrlRewriteRules,
+			BlocklistRules:              scopedForm.BlocklistRules,
+			KeeplistRules:               scopedForm.KeeplistRules,
+			KeepFilterEntryRules:        scopedForm.KeepFilterEntryRules,
+			BlockFilterEntryRules:       scopedForm.BlockFilterEntryRules,
+			FetchViaProxy:               scopedForm.FetchViaProxy,
+			DisableHTTP2:                scopedForm.DisableHTTP2,
+			ProxyURL:                    scopedForm.ProxyURL,
 		})
 		if localizedError != nil {
-			v.Set("form", subscriptionForm)
+			v.Set("form", scopedForm)
 			v.Set("errorMessage", localizedError.Translate(user.Language))
 			response.HTML(w, r, v.Render("add_subscription"))
 			return

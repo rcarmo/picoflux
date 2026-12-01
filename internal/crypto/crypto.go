@@ -28,6 +28,13 @@ func SHA256(value string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// HashToken returns the SHA-256 digest of an API token for storage and lookup.
+// The token itself must not be persisted.
+func HashToken(token string) []byte {
+	digest := sha256.Sum256([]byte(token))
+	return digest[:]
+}
+
 // GenerateRandomBytes returns random bytes.
 func GenerateRandomBytes(size int) []byte {
 	b := make([]byte, size)

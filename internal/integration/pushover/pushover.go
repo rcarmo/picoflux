@@ -15,6 +15,7 @@ import (
 	"miniflux.app/v2/internal/config"
 	"miniflux.app/v2/internal/http/client"
 	"miniflux.app/v2/internal/model"
+	"miniflux.app/v2/internal/urllib"
 	"miniflux.app/v2/internal/version"
 )
 
@@ -92,7 +93,7 @@ func (c *Client) SendMessages(feed *model.Feed, entries model.Entries) error {
 		slog.Debug("Sending Pushover message",
 			slog.Int("priority", msg.Priority),
 			slog.String("message", msg.Message),
-			slog.String("entry_url", msg.URL),
+			slog.String("entry_url", urllib.RedactedURL(msg.URL)),
 		)
 
 		if err := c.makeRequest(msg); err != nil {

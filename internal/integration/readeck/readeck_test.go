@@ -276,11 +276,11 @@ func TestCreateBookmarkErrorDoesNotContainURLPassword(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error, got nil")
 	}
-	if strings.Contains(err.Error(), "secret-password") {
-		t.Fatalf("expected the error to not contain the password, got %q", err)
+	if strings.Contains(err.Error(), "secret-password") || strings.Contains(err.Error(), "user:") || strings.Contains(err.Error(), "user@") {
+		t.Fatalf("expected the error to omit URL userinfo, got %q", err)
 	}
-	if !strings.Contains(err.Error(), "user:xxxxx@") {
-		t.Fatalf("expected the error to contain the redacted URL, got %q", err)
+	if !strings.Contains(err.Error(), server.URL+"/") {
+		t.Fatalf("expected the error to contain the redacted destination, got %q", err)
 	}
 }
 

@@ -110,7 +110,7 @@ func NewConfigOptions() *configOptions {
 				rawValue:       "100",
 				valueType:      intType,
 				validator: func(rawValue string) error {
-					return validateGreaterOrEqualThan(rawValue, 1)
+					return validateRange(rawValue, 1, 100_000)
 				},
 			},
 			"CERT_DOMAIN": {
@@ -128,7 +128,7 @@ func NewConfigOptions() *configOptions {
 				rawValue:       "10000",
 				valueType:      intType,
 				validator: func(rawValue string) error {
-					return validateGreaterOrEqualThan(rawValue, 1)
+					return validateRange(rawValue, 1, 1_000_000)
 				},
 			},
 			"CLEANUP_ARCHIVE_READ_DAYS": {
@@ -534,7 +534,7 @@ func NewConfigOptions() *configOptions {
 				rawValue:       "1",
 				valueType:      intType,
 				validator: func(rawValue string) error {
-					return validateGreaterOrEqualThan(rawValue, 1)
+					return validateRange(rawValue, 1, 1_000_000)
 				},
 			},
 			"SCHEDULER_ENTRY_FREQUENCY_MAX_INTERVAL": {
@@ -602,7 +602,7 @@ func NewConfigOptions() *configOptions {
 				rawValue:       "16",
 				valueType:      intType,
 				validator: func(rawValue string) error {
-					return validateGreaterOrEqualThan(rawValue, 1)
+					return validateRange(rawValue, 1, 256)
 				},
 			},
 			"YOUTUBE_API_KEY": {

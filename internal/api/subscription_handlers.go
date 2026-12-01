@@ -6,6 +6,7 @@ package api // import "miniflux.app/v2/internal/api"
 import (
 	json_parser "encoding/json"
 	"net/http"
+	"net/url"
 
 	"miniflux.app/v2/internal/config"
 	"miniflux.app/v2/internal/http/request"
@@ -14,6 +15,7 @@ import (
 	"miniflux.app/v2/internal/proxyrotator"
 	"miniflux.app/v2/internal/reader/fetcher"
 	"miniflux.app/v2/internal/reader/subscription"
+	"miniflux.app/v2/internal/urllib"
 	"miniflux.app/v2/internal/validator"
 )
 
@@ -46,6 +48,7 @@ func (h *handler) discoverSubscriptionsHandler(w http.ResponseWriter, r *http.Re
 		WithUserAgent(subscriptionDiscoveryRequest.UserAgent, config.Opts.HTTPClientUserAgent()).
 		WithCookie(subscriptionDiscoveryRequest.Cookie).
 		WithUsernameAndPassword(subscriptionDiscoveryRequest.Username, subscriptionDiscoveryRequest.Password).
+		WithCredentialOrigin(subscriptionDiscoveryRequest.URL).
 		IgnoreTLSErrors(subscriptionDiscoveryRequest.AllowSelfSignedCertificates).
 		DisableHTTP2(subscriptionDiscoveryRequest.DisableHTTP2)
 
@@ -60,10 +63,36 @@ func (h *handler) discoverSubscriptionsHandler(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	subscriptions = scopeDiscoveredSubscriptions(&subscriptionDiscoveryRequest, subscriptions)
 	if len(subscriptions) == 0 {
 		response.JSONNotFound(w, r)
 		return
 	}
 
 	response.JSON(w, r, subscriptions)
+}
+
+func subscriptionDiscoveryHasCredentials(request *model.SubscriptionDiscoveryRequest) bool {
+	if request.Cookie != "" || request.Username != "" || request.Password != "" {
+		return true
+	}
+	parsedURL, err := url.Parse(request.URL)
+	return err == nil && parsedURL.User != nil
+}
+
+func scopeDiscoveredSubscriptions(request *model.SubscriptionDiscoveryRequest, subscriptions subscription.Subscriptions) subscription.Subscriptions {
+	if !subscriptionDiscoveryHasCredentials(request) {
+		return subscriptions
+	}
+	return filterSubscriptionsByOrigin(request.URL, subscriptions)
+}
+
+func filterSubscriptionsByOrigin(origin string, subscriptions subscription.Subscriptions) subscription.Subscriptions {
+	filtered := make(subscription.Subscriptions, 0, len(subscriptions))
+	for _, candidate := range subscriptions {
+		if urllib.IsSameOrigin(origin, candidate.URL) {
+			filtered = append(filtered, candidate)
+		}
+	}
+	return filtered
 }
