@@ -1,13 +1,44 @@
+{{ define "reeder_filter_name" }}{{ if eq . "starred" }}{{ t "menu.starred" }}{{ else if eq . "history" }}{{ t "menu.history" }}{{ else if eq . "all" }}{{ t "page.all_entries.title" }}{{ else }}{{ t "menu.unread" }}{{ end }}{{ end }}
+
+{{ define "reeder_page_link" }}
+    {{ if .enabled }}<a href="{{ .route }}{{ queryString (dict "offset" .offset "q" .query "unread" .unread) }}" data-page="{{ .page }}"{{ with .rel }} rel="{{ . }}"{{ end }}>{{ icon .icon }}<span>{{ t .label }}</span></a>
+    {{ else }}<span role="link" aria-disabled="true">{{ icon .icon }}<span>{{ t .label }}</span></span>{{ end }}
+{{ end }}
+
+{{ define "reeder_pagination" }}
+<div id="reeder-pagination" class="rc-pagination">
+    {{ $p := .pagination }}
+    {{ $pages := and $p (or $p.ShowFirst $p.ShowPrev $p.ShowNext $p.ShowLast) }}
+    {{ if or $pages .entries }}
+    <nav aria-label="{{ t "reeder.pagination" }}">
+        {{ if $pages }}
+        <div class="rc-page-links">
+            {{ template "reeder_page_link" dict "enabled" $p.ShowFirst "route" $p.Route "offset" $p.FirstOffset "query" $p.SearchQuery "unread" $p.UnreadOnly "page" "first" "label" "pagination.first" "icon" "page-first" }}
+            {{ template "reeder_page_link" dict "enabled" $p.ShowPrev "route" $p.Route "offset" $p.PrevOffset "query" $p.SearchQuery "unread" $p.UnreadOnly "page" "previous" "rel" "prev" "label" "pagination.previous" "icon" "chevron-left" }}
+            {{ template "reeder_page_link" dict "enabled" $p.ShowNext "route" $p.Route "offset" $p.NextOffset "query" $p.SearchQuery "unread" $p.UnreadOnly "page" "next" "rel" "next" "label" "pagination.next" "icon" "chevron-right" }}
+            {{ template "reeder_page_link" dict "enabled" $p.ShowLast "route" $p.Route "offset" $p.LastOffset "query" $p.SearchQuery "unread" $p.UnreadOnly "page" "last" "label" "pagination.last" "icon" "page-last" }}
+        </div>
+        {{ end }}
+        {{ if .entries }}<a class="rc-page-top" href="#reeder-list-top">{{ icon "arrow-up" }}<span>{{ t "page.footer.elevator" }}</span></a>{{ end }}
+    </nav>
+    {{ end }}
+</div>
+{{ end }}
+
 {{ define "reeder_list" }}
 <div class="rc-pane-content rc-list-pane" data-pane-content="list">
-    <header class="rc-top">
-        <a class="rc-btn rc-back" href="{{ routePath "/sources" }}" aria-label="{{ t "menu.feeds" }}">{{ icon "chevron-left" }}</a>
-        <span class="rc-top-title">{{ if eq .reederFilter "starred" }}{{ t "menu.starred" }}{{ else if eq .reederFilter "history" }}{{ t "menu.history" }}{{ else if eq .reederFilter "all" }}{{ t "page.all_entries.title" }}{{ else }}{{ t "menu.unread" }}{{ end }}</span>
-        <span class="rc-spacer"></span>
+    <header class="rc-top rc-list-top">
+        <a class="rc-btn rc-back rc-nav-back" href="{{ routePath "/sources" }}">{{ icon "chevron-left" }}<span>{{ t "menu.feeds" }}</span></a>
+        <span class="rc-top-title">{{ template "reeder_filter_name" .reederFilter }}</span>
         <button class="rc-btn" type="button" data-reeder-list-settings aria-label="{{ t "menu.settings" }}">{{ icon "more" }}</button>
     </header>
+    <nav class="rc-filter" aria-label="{{ t "menu.title" }}">
+        {{ if .reederUnreadURL }}<a href="{{ routePath "%s" .reederUnreadURL }}" data-filter="unread"{{ if eq .reederFilter "unread" }} aria-current="page"{{ end }}>{{ t "menu.unread" }}</a>{{ end }}
+        {{ if .reederAllURL }}<a href="{{ routePath "%s" .reederAllURL }}" data-filter="all"{{ if eq .reederFilter "all" }} aria-current="page"{{ end }}>{{ t "page.all_entries.title" }}</a>{{ end }}
+        {{ if .reederStarredURL }}<a href="{{ routePath "%s" .reederStarredURL }}" data-filter="starred"{{ if eq .reederFilter "starred" }} aria-current="page"{{ end }}>{{ t "menu.starred" }}</a>{{ end }}
+    </nav>
     <div class="rc-scroll">
-        <header class="rc-large-title">
+        <header id="reeder-list-top" class="rc-large-title" tabindex="-1">
             <h1>{{ if .feed }}{{ .feed.Title }}{{ else if .category }}{{ .category.Title }}{{ else if eq .reederFilter "starred" }}{{ t "menu.starred" }}{{ else if eq .reederFilter "history" }}{{ t "menu.history" }}{{ else if eq .reederFilter "all" }}{{ t "page.all_entries.title" }}{{ else }}{{ t "menu.unread" }}{{ end }}</h1>
             <p>{{ if .total }}{{ .total }}{{ else if .countUnread }}{{ .countUnread }}{{ else if .entries }}{{ len .entries }}{{ else }}0{{ end }} {{ if eq .reederFilter "unread" }}{{ t "menu.unread" }}{{ else if eq .reederFilter "starred" }}{{ t "menu.starred" }}{{ else if eq .reederFilter "history" }}{{ t "menu.history" }}{{ else }}{{ t "page.all_entries.title" }}{{ end }}</p>
         </header>
@@ -19,10 +50,17 @@
                 {{ $preview := reederEntryPreview $entry 140 }}
                 {{ $day := dayGroup $.user.Timezone .Date }}
                 {{ if ne $day $lastDay }}<h2 class="rc-day">{{ $day }}</h2>{{ $lastDay = $day }}{{ end }}
-                <article class="rc-row{{ if eq $.reederSelectedEntryID .ID }} selected{{ end }}{{ if eq .Status "read" }} read{{ end }}" data-entry-id="{{ .ID }}" data-original-url="{{ .URL | untrustedURL }}">
+                <article class="rc-row{{ if eq $.reederSelectedEntryID .ID }} selected{{ end }}{{ if eq .Status "read" }} read{{ end }}" data-entry-id="{{ .ID }}" data-starred="{{ .Starred }}" data-original-url="{{ .URL | untrustedURL }}">
                     <a class="rc-row-inner" tabindex="0" href="{{ routePath "%s%d" $.reederEntryPrefix .ID }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}">
                         {{ if ne .Feed.Icon.IconID 0 }}<img class="rc-fav" src="{{ routePath "/feed-icon/%s" .Feed.Icon.ExternalIconID }}" width="20" height="20" loading="lazy" decoding="async" alt="">{{ else }}<span class="rc-fav rc-fav-fallback" aria-hidden="true">{{ firstRune .Feed.Title }}</span>{{ end }}
-                        <span class="rc-row-meta"><span class="rc-row-src">{{ .Feed.Title }}</span><span class="rc-row-time">{{ if .Starred }}★ {{ end }}<time datetime="{{ isodate .Date }}">{{ entryListTime $.user.Timezone .Date }}</time></span></span>
+                        <span class="rc-row-meta">
+                            <span class="rc-row-src">{{ .Feed.Title }}</span>
+                            <span class="rc-row-time">
+                                <span class="rc-row-unread">{{ icon "dot" }}</span>
+                                <span class="rc-row-star">{{ icon "unstar" }}</span>
+                                <time datetime="{{ isodate .Date }}">{{ entryListTime $.user.Timezone .Date }}</time>
+                            </span>
+                        </span>
                         <h2 class="rc-row-title">{{ .Title }}</h2>
                         <span class="rc-row-excerpt">{{ $preview.Excerpt }}</span>
                         {{ with $preview.Thumbnail }}<img class="rc-thumb" src="{{ . }}" width="72" height="72" loading="lazy" decoding="async" alt="{{ $preview.ThumbnailAlt }}">{{ end }}
@@ -33,7 +71,7 @@
         {{ else }}
         <div class="rc-empty"><div>{{ icon "check-circle" }}<br>{{ t "alert.no_feed_entry" }}</div></div>
         {{ end }}
-        {{ if .pagination }}<div class="rc-pagination">{{ template "pagination" .pagination }}</div>{{ end }}
+        {{ template "reeder_pagination" . }}
     </div>
     <nav class="rc-bar" aria-label="{{ t "menu.title" }}">
         {{ if .reederMarkAllURL }}
@@ -43,11 +81,6 @@
             <button class="rc-btn" type="submit" aria-label="{{ t "menu.mark_all_as_read" }}">{{ icon "check-circle" }}</button>
         </form>
         {{ end }}
-        <div class="rc-filter" aria-label="{{ t "menu.title" }}" role="navigation">
-            {{ if .reederStarredURL }}<a class="rc-btn{{ if eq .reederFilter "starred" }} active{{ end }}" data-filter="starred" href="{{ routePath "%s" .reederStarredURL }}" {{ if eq .reederFilter "starred" }}aria-current="page"{{ end }} aria-label="{{ t "menu.starred" }}">{{ icon "star" }}<span class="lbl">{{ t "menu.starred" }}</span></a>{{ end }}
-            {{ if .reederUnreadURL }}<a class="rc-btn{{ if eq .reederFilter "unread" }} active{{ end }}" data-filter="unread" href="{{ routePath "%s" .reederUnreadURL }}" {{ if eq .reederFilter "unread" }}aria-current="page"{{ end }} aria-label="{{ t "menu.unread" }}">{{ icon "dot" }}<span class="lbl">{{ t "menu.unread" }}</span></a>{{ end }}
-            {{ if .reederAllURL }}<a class="rc-btn{{ if eq .reederFilter "all" }} active{{ end }}" data-filter="all" href="{{ routePath "%s" .reederAllURL }}" {{ if eq .reederFilter "all" }}aria-current="page"{{ end }} aria-label="{{ t "page.all_entries.title" }}">{{ icon "lines" }}<span class="lbl">{{ t "page.all_entries.title" }}</span></a>{{ end }}
-        </div>
         {{ if .reederSearchURL }}
         {{ if eq .reederSearchURL "/search" }}<form data-reeder-action method="get" action="{{ routePath "/search" }}" class="rc-search-inline"><input type="search" name="q" value="{{ .searchQuery }}" aria-label="{{ t "menu.search" }}" placeholder="{{ t "menu.search" }}"><button class="rc-btn" type="submit" aria-label="{{ t "menu.search" }}">{{ icon "search" }}</button></form>{{ else }}<a class="rc-btn" href="{{ routePath "%s" .reederSearchURL }}" aria-label="{{ t "menu.search" }}">{{ icon "search" }}</a>{{ end }}
         {{ end }}
@@ -58,7 +91,7 @@
 {{ define "reeder_article" }}
 <div class="rc-pane-content rc-article-pane">
     <header class="rc-top">
-        <a class="rc-btn" data-nav="close" href="{{ routePath "%s" .reederListURL }}" aria-label="{{ t "pagination.previous" }}">{{ icon "close" }}</a>
+        <a class="rc-btn rc-nav-back" data-nav="close" href="{{ routePath "%s" (or .reederListURL "/unread") }}">{{ icon "chevron-left" }}<span>{{ if .reederListURL }}{{ template "reeder_filter_name" .reederFilter }}{{ else }}{{ t "menu.unread" }}{{ end }}</span></a>
         <span class="rc-spacer"></span>
         <button class="rc-btn" type="button" data-reeder-article-settings aria-label="{{ t "menu.settings" }}">{{ icon "more" }}</button>
         {{ with .prevEntry }}<a class="rc-btn" data-nav="prev" href="{{ $.prevEntryRoute }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}" aria-label="{{ t "pagination.previous" }}">{{ icon "arrow-up" }}</a>{{ end }}
@@ -81,9 +114,9 @@
     <nav class="rc-bar" aria-label="{{ t "entry.actions.title" }}">
         <form data-reeder-action method="post" action="{{ routePath "/entry/status" }}" class="rc-inline-form">
             <input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="entry_ids" value="{{ .entry.ID }}"><input type="hidden" name="status" value="{{ if eq .entry.Status "read" }}unread{{ else }}read{{ end }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}">
-            <button class="rc-btn" type="submit" aria-label="{{ if eq .entry.Status "read" }}{{ t "entry.status.mark_as_unread" }}{{ else }}{{ t "entry.status.mark_as_read" }}{{ end }}">{{ icon "dot" }}</button>
+            <button class="rc-btn" type="submit" data-label-read="{{ t "entry.status.mark_as_read" }}" data-label-unread="{{ t "entry.status.mark_as_unread" }}" aria-label="{{ if eq .entry.Status "read" }}{{ t "entry.status.mark_as_unread" }}{{ else }}{{ t "entry.status.mark_as_read" }}{{ end }}">{{ if eq .entry.Status "read" }}{{ icon "unread" }}{{ else }}{{ icon "read" }}{{ end }}</button>
         </form>
-        <form data-reeder-action method="post" action="{{ routePath "/entry/star/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}"><button class="rc-btn{{ if .entry.Starred }} is-starred{{ end }}" type="submit" data-star-label="{{ t "entry.starred.toggle.on" }}" data-unstar-label="{{ t "entry.starred.toggle.off" }}" aria-label="{{ if .entry.Starred }}{{ t "entry.starred.toggle.off" }}{{ else }}{{ t "entry.starred.toggle.on" }}{{ end }}">{{ icon "star" }}</button></form>
+        <form data-reeder-action method="post" action="{{ routePath "/entry/star/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}"><button class="rc-btn{{ if .entry.Starred }} is-starred{{ end }}" type="submit" data-star-label="{{ t "entry.starred.toggle.on" }}" data-unstar-label="{{ t "entry.starred.toggle.off" }}" aria-label="{{ if .entry.Starred }}{{ t "entry.starred.toggle.off" }}{{ else }}{{ t "entry.starred.toggle.on" }}{{ end }}">{{ if .entry.Starred }}{{ icon "unstar" }}{{ else }}{{ icon "star" }}{{ end }}</button></form>
         {{ if .hasSaveEntry }}<form data-reeder-action method="post" action="{{ routePath "/entry/save/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}"><button class="rc-btn" type="submit" aria-label="{{ t "entry.save.label" }}">{{ icon "later" }}</button></form>{{ end }}
         <form data-reeder-action method="post" action="{{ routePath "/entry/download/%d" .entry.ID }}" class="rc-inline-form"><input type="hidden" name="csrf" value="{{ .csrf }}"><input type="hidden" name="redirect_url" value="{{ routePath "%s" .reederListURL }}"><button class="rc-btn" type="submit" aria-label="{{ t "entry.scraper.label" }}">{{ icon "reader" }}</button></form>
         <a class="rc-btn" href="{{ .entry.URL | untrustedURL }}" aria-label="{{ t "entry.external_link.label" }}">{{ icon "external" }}</a>
@@ -93,16 +126,39 @@
 </div>
 {{ end }}
 
+{{ define "reeder_flash" }}
+    {{ if .flashSuccessMessage }}<div role="alert" class="flash-message alert alert-success">{{ .flashSuccessMessage }}</div>{{ end }}
+    {{ if .flashErrorMessage }}<div role="alert" class="flash-error-message alert alert-error">{{ .flashErrorMessage }}</div>{{ end }}
+{{ end }}
+
+{{ define "reeder_management" }}
+<div class="rc-pane-content rc-main">
+    <header class="rc-top">
+        <a class="rc-btn rc-nav-back" href="{{ routePath "/sources" }}">{{ icon "chevron-left" }}<span>{{ t "menu.feeds" }}</span></a>
+    </header>
+    <div class="rc-scroll">
+        <div class="rc-management-content">
+            {{ template "reeder_flash" . }}
+            {{ template "page_header" . }}
+            <div id="main">{{ template "content" . }}</div>
+        </div>
+    </div>
+</div>
+{{ end }}
+
 {{ define "reeder_body" }}
+{{ $management := not (or .entry .reederList) }}
 {{ $panes := or .reederPanes "all" }}
-<main class="rc" data-layout="auto" data-view="{{ .reederView }}" data-panes="{{ $panes }}" data-list-validator="{{ .reederListValidator }}"{{ if .entry }} data-row-entry-id="{{ .entry.ID }}" data-row-status="{{ .entry.Status }}" data-row-starred="{{ .entry.Starred }}"{{ end }}>
+<main class="rc" data-layout="auto" data-view="{{ if $management }}management{{ else }}{{ .reederView }}{{ end }}" data-panes="{{ $panes }}" data-list-validator="{{ .reederListValidator }}"{{ if .entry }} data-row-entry-id="{{ .entry.ID }}" data-row-status="{{ .entry.Status }}" data-row-starred="{{ .entry.Starred }}"{{ end }}>
     {{ if or (eq $panes "all") (contains $panes "sources") }}<aside class="rc-pane rc-sidebar" data-pane="sources" aria-label="{{ t "menu.feeds" }}">
-        <header class="rc-top"><a class="rc-btn" href="{{ routePath "/settings" }}" aria-label="{{ t "menu.settings" }}">{{ icon "chevron-left" }}</a><span class="rc-top-title">picoflux</span><span class="rc-spacer"></span><a class="rc-btn" href="{{ routePath "/subscribe" }}" aria-label="{{ t "menu.add_feed" }}">{{ icon "add-feed" }}</a></header>
-        <div class="rc-scroll">{{ with .reederSources }}{{ template "reeder_sources" dict "sources" . }}{{ end }}</div>
+        <div class="rc-pane-content">
+            <header class="rc-top"><a class="rc-btn" href="{{ routePath "/settings" }}" aria-label="{{ t "menu.settings" }}" title="{{ t "menu.settings" }}">{{ icon "settings" }}</a><span class="rc-top-title">{{ t "menu.feeds" }}</span><span class="rc-spacer"></span><a class="rc-btn" href="{{ routePath "/subscribe" }}" aria-label="{{ t "menu.add_feed" }}">{{ icon "add-feed" }}</a></header>
+            <div class="rc-scroll">{{ with .reederSources }}{{ template "reeder_sources" dict "sources" . }}{{ end }}</div>
+        </div>
     </aside>{{ end }}
     {{ if or (eq $panes "all") (contains $panes "list") }}<section class="rc-pane rc-list" data-pane="list" aria-label="{{ t "menu.entries" }}">{{ if .reederList }}{{ template "reeder_list" . }}{{ end }}</section>{{ end }}
-    {{ if or (eq $panes "all") (contains $panes "article") }}<section class="rc-pane rc-article" data-pane="article">
-        {{ if .entry }}{{ template "reeder_article" . }}{{ else if not .reederList }}<div class="rc-pane-content rc-main"><header class="rc-top"><a class="rc-btn rc-back" href="{{ routePath "/unread" }}">{{ icon "chevron-left" }}</a><span class="rc-spacer"></span><a class="rc-btn" href="{{ routePath "/settings" }}">{{ icon "settings" }}</a></header><div class="rc-scroll">{{ template "page_header" . }}<div id="main">{{ template "content" . }}</div></div></div>{{ else }}<div class="rc-empty">{{ t "alert.no_entry" }}</div>{{ end }}
+    {{ if or (eq $panes "all") (contains $panes "article") }}<section class="rc-pane {{ if $management }}rc-management{{ else }}rc-article{{ end }}" data-pane="article">
+        {{ if .entry }}{{ template "reeder_article" . }}{{ else if not .reederList }}{{ template "reeder_management" . }}{{ end }}
     </section>{{ end }}
 </main>
 {{ end }}

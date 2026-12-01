@@ -66,7 +66,7 @@ test("reeder layout, panes, focus, settings and history", async ({ page }, info)
   await page.locator("select[aria-label=Font]").selectOption("serif");
   await page.keyboard.press("Escape");
   await page.goBack(); await expect(page.locator(".rc")).toHaveAttribute("data-view", "list");
-  await page.keyboard.press("3"); await expect(page.locator(".rc-filter [aria-current=page]")).toHaveAttribute("aria-label", "All Items");
+  await page.keyboard.press("3"); await expect(page.locator(".rc-filter [aria-current=page]")).toHaveAccessibleName("All Items");
   await page.keyboard.press("?"); await expect(page.locator(".rc-keys")).toBeVisible(); await page.keyboard.press("Escape");
   const buttons = page.locator("button:visible,a:visible");
   const unnamed = await buttons.evaluateAll(nodes => nodes.filter(n => !(n.getAttribute("aria-label") || n.textContent?.trim() || n.querySelector("img[alt]") || n.getAttribute("title"))).length);

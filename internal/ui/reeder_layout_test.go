@@ -107,13 +107,46 @@ func TestReederServerRenderedLayouts(t *testing.T) {
 		}
 	})
 
-	t.Run("settings in article pane", func(t *testing.T) {
+	t.Run("settings in management view", func(t *testing.T) {
 		page := fixture.request(t, "GET", "/settings", nil)
 		fixture.h.showSettingsPage(page.recorder, page.request)
 		body := requireRenderedReederPage(t, page.recorder.Code, page.recorder.Body.String(), `class="rc-pane-content rc-main"`)
-		for _, want := range []string{`id="form-theme"`, `data-pane="sources"`, `action="/settings"`} {
+		for _, want := range []string{`id="form-theme"`, `data-view="management"`, `class="rc-pane rc-management" data-pane="article"`, `action="/settings"`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("settings Reeder render missing %q", want)
+			}
+		}
+	})
+
+	t.Run("new feed returns to sources", func(t *testing.T) {
+		page := fixture.request(t, "GET", "/subscribe", nil)
+		fixture.h.showAddSubscriptionPage(page.recorder, page.request)
+		body := requireRenderedReederPage(t, page.recorder.Code, page.recorder.Body.String(), `data-view="management"`)
+		for _, want := range []string{`class="rc-btn rc-nav-back" href="/sources"`, `id="main"`, `id="form-url"`, `action="/subscribe"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("New feed Reeder render missing %q", want)
+			}
+		}
+	})
+
+	t.Run("list pagination uses scoped links and an in-pane top target", func(t *testing.T) {
+		fixture.user.EntriesPerPage = 1
+		if err := fixture.store.UpdateUser(fixture.user); err != nil {
+			t.Fatalf("update entries per page: %v", err)
+		}
+		feedID := int64String(fixture.feed.ID)
+		path := "/feed/" + feedID + "/entries/all"
+		page := fixture.request(t, "GET", path, map[string]string{"feedID": feedID})
+		fixture.h.showFeedEntriesAllPage(page.recorder, page.request)
+		body := requireRenderedReederPage(t, page.recorder.Code, page.recorder.Body.String(), `aria-label="List pagination"`)
+		for _, want := range []string{
+			`href="` + path + `?offset=1" data-page="next" rel="next"`,
+			`href="` + path + `?offset=2" data-page="last"`,
+			`role="link" aria-disabled="true"`,
+			`href="#reeder-list-top"`, `id="reeder-list-top"`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("Reeder pagination missing %q", want)
 			}
 		}
 	})

@@ -208,6 +208,12 @@ Source: https://github.com/tabler/tabler-icons
     <symbol id="icon-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M9 4l8 8-8 8"/>
     </symbol>
+    <symbol id="icon-page-first" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 4v16m11-16-8 8 8 8"/>
+    </symbol>
+    <symbol id="icon-page-last" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M18 4v16M7 4l8 8-8 8"/>
+    </symbol>
     <symbol id="icon-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/>
         <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>

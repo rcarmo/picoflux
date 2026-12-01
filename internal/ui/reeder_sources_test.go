@@ -67,12 +67,29 @@ func TestShowReederSourcesBindsConditionalResponsesToAuthenticatedScope(t *testi
 	if err := fixture.store.CreateFeed(otherFeed); err != nil {
 		t.Fatalf("create second user feed: %v", err)
 	}
+	// History only shows feeds with a read entry, so seed both accounts.
+	entry := model.NewEntry()
+	entry.Hash = "conditional-other"
+	entry.Title = "Other account entry"
+	entry.URL = "https://example.org/private-entry"
+	if _, err := fixture.store.InsertEntryForFeed(other.ID, otherFeed.ID, entry); err != nil {
+		t.Fatalf("insert second user entry: %v", err)
+	}
+	if err := fixture.store.SetEntriesStatus(other.ID, []int64{entry.ID}, model.EntryStatusRead); err != nil {
+		t.Fatalf("mark second user entry as read: %v", err)
+	}
+	if err := fixture.store.SetEntriesStatus(fixture.user.ID, []int64{fixture.entries[0].ID}, model.EntryStatusRead); err != nil {
+		t.Fatalf("mark first user entry as read: %v", err)
+	}
 	otherSession := &model.WebSession{}
 	otherSession.SetUser(other)
 	first := fixture.request(t, http.MethodGet, "/reeder/sources?filter=history&scope=all", nil)
 	fixture.h.showReederSources(first.recorder, first.request)
 	if first.recorder.Code != http.StatusOK {
 		t.Fatalf("first account status = %d; body=%s", first.recorder.Code, first.recorder.Body.String())
+	}
+	if body := first.recorder.Body.String(); !strings.Contains(body, fixture.feed.Title) || strings.Contains(body, otherFeed.Title) {
+		t.Fatalf("first account fragment contains wrong account data: %s", body)
 	}
 	firstETag := first.recorder.Header().Get("ETag")
 	if firstETag == "" {

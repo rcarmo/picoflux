@@ -86,13 +86,13 @@
 
     function updatePaneActivation(view, animate = false) {
         const layout = effectiveLayout();
-        const visible = layout === "full" ? ["sources","list","article"] : layout === "regular" ? (view === "article" ? ["list","article"] : ["sources","list"]) : [view];
+        const visible = view === "management" ? ["article"] : layout === "full" ? ["sources","list","article"] : layout === "regular" ? (view === "article" ? ["list","article"] : ["sources","list"]) : [view];
         root.dataset.effectiveLayout = layout;
         for (const name of paneNames) {
             const element = pane(name);
             if (!element) continue;
             const active = visible.includes(name);
-            element.classList.remove("rc-view-sources", "rc-view-list", "rc-view-article");
+            element.classList.remove("rc-view-sources", "rc-view-list", "rc-view-article", "rc-view-management");
             element.classList.add(`rc-view-${view}`);
             element.classList.toggle("rc-pane-active", active);
             if (animate && active) {
@@ -133,7 +133,7 @@
             if (currentLink.innerHTML !== incomingLink.innerHTML) currentLink.replaceChildren(...[...incomingLink.childNodes].map(node => node.cloneNode(true)));
         }
         for (const [row, className] of readState) row.className = className;
-        const stableParts = [".rc-top", ".rc-large-title", ".rc-bar", ".rc-pagination"];
+        const stableParts = [".rc-top", ".rc-filter", ".rc-large-title", ".rc-bar", ".rc-pagination"];
         for (const selector of stableParts) {
             const oldPart = current.querySelector(selector), newPart = next.querySelector(selector);
             if (oldPart && newPart && oldPart.innerHTML !== newPart.innerHTML) oldPart.replaceWith(newPart.cloneNode(true));
@@ -166,12 +166,7 @@
                 if (requestMutationRevision === retainedListMutationRevision && retainedListPendingWrites === 0) {
                     row.classList.toggle("read", nextRoot.dataset.rowStatus === "read");
                     row.dataset.status = nextRoot.dataset.rowStatus;
-                    const time = row.querySelector(".rc-row-time");
-                    if (time) {
-                        const starred = nextRoot.dataset.rowStarred === "true";
-                        if (starred && !time.textContent.trimStart().startsWith("★")) time.prepend(document.createTextNode("★ "));
-                        else if (!starred) time.textContent = time.textContent.replace(/^\s*★\s*/, "");
-                    }
+                    row.dataset.starred = nextRoot.dataset.rowStarred;
                 }
             }
         }
@@ -402,7 +397,7 @@
             if (generation !== navigationGeneration) return;
             applyDocument(doc, target.pathname + target.search, mode, targetState, requestMutationRevision);
             finishLoading(generation);
-            if (beforeState.filter !== targetState.filter || beforeState.scope !== targetState.scope) refreshSources(target.href);
+            if (panes !== "all" && !sameSourceState(beforeState, targetState)) refreshSources(target.href);
         } catch (error) {
             finishLoading(generation);
             if (error.name !== "AbortError" && generation === navigationGeneration) location.assign(target.href);
@@ -423,6 +418,7 @@
         const category = path.match(/^\/(?:unread\/|starred\/)?category\/(\d+)\//)?.[1];
         let filter = "all";
         if (/^\/history(?:\/|$)/.test(path)) filter = "history";
+        else if (path === "/sources") filter = "unread";
         else if (/^\/(?:unread|starred)(?:\/|$)/.test(path)) filter = path.startsWith("/starred/") || path === "/starred" ? "starred" : "unread";
         else if (/^\/(?:feed|category)\/\d+\/entries$/.test(path)) filter = "unread";
         else if (/^\/(?:feed|category)\/\d+\/entries\/starred$/.test(path)) filter = "starred";
@@ -447,7 +443,10 @@
                 if (!isCurrent()) return;
                 const doc = parseDocument(html);
                 const next = doc.querySelector(".rc-source-list");
-                if (next && sourceList.isConnected && isCurrent()) sourceList.replaceWith(next);
+                if (next && sourceList.isConnected && isCurrent()) {
+                    applyFolderState(next);
+                    sourceList.replaceWith(next);
+                }
                 const count = next?.querySelector(".rc-src.smart .rc-count")?.textContent.trim();
                 const subtitle = pane("list")?.querySelector(".rc-large-title p");
                 if (count && subtitle && isCurrent()) subtitle.textContent = count;
@@ -457,10 +456,18 @@
         }, 120);
     }
 
+    function setIconSymbol(use, name) {
+        if (!use) return;
+        const ref = `#icon-${name}`;
+        use.setAttribute("href", ref);
+        use.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", ref);
+    }
+
     function updateStarButton(button, starred) {
         if (!button) return;
         const label = starred ? (button.dataset.unstarLabel || "Unstar") : (button.dataset.starLabel || "Star");
         button.classList.toggle("is-starred", starred);
+        setIconSymbol(button.querySelector("use"), starred ? "unstar" : "star");
         button.setAttribute("aria-label", label);
         button.title = label;
     }
@@ -481,11 +488,7 @@
             // A reload or source change is what removes the entry from the page.
         }
         if (typeof delta.starred === "boolean") {
-            const time = row.querySelector(".rc-row-time");
-            if (time) {
-                if (delta.starred && !time.textContent.trimStart().startsWith("★")) time.prepend(document.createTextNode("★ "));
-                if (!delta.starred) time.textContent = time.textContent.replace(/^\s*★\s*/, "");
-            }
+            row.dataset.starred = String(delta.starred);
             if (!delta.starred && state.filter === "starred") row.remove();
         }
         if (delta.saved) row.dataset.saved = "true";
@@ -497,7 +500,12 @@
         if (status) applyEntryDelta(id, {read:status === "read"});
         form.querySelector('[name="status"]').value = status === "read" ? "unread" : "read";
         const button = form.querySelector("button");
-        if (button) { button.classList.toggle("on", status !== "read"); button.setAttribute("aria-label", status === "read" ? "Mark as unread" : "Mark as read"); }
+        if (button) {
+            const read = status === "read";
+            setIconSymbol(button.querySelector("use"), read ? "unread" : "read");
+            const label = read ? button.dataset.labelUnread : button.dataset.labelRead;
+            if (label) button.setAttribute("aria-label", label);
+        }
     }
 
     async function submitPaneAction(form) {
@@ -563,8 +571,14 @@
 
     document.addEventListener("click", (event) => {
         const anchor = event.target.closest(".rc a[href]");
-        if (anchor?.getAttribute("href")?.startsWith("#")) return;
         if (!anchor || isModified(event) || anchor.target === "_blank" || anchor.hasAttribute("download") || anchor.dataset.originalLink) return;
+        if (anchor.matches(".rc-page-top")) {
+            event.preventDefault();
+            pane("list")?.querySelector("#reeder-list-top")?.focus({preventScroll: true});
+            scrollPane("list")?.scrollTo(0, 0);
+            return;
+        }
+        if (anchor.getAttribute("href").startsWith("#")) return;
         const url = new URL(anchor.href, location.href);
         if (url.origin !== location.origin) return;
         event.preventDefault();
@@ -595,7 +609,7 @@
     committed = {url: renderedURL, state: sourceStateForURL(renderedURL), panes: paneNames.slice()};
     document.addEventListener("visibilitychange", () => { if (document.hidden) saveScroll(); });
     window.addEventListener("pagehide", () => saveScroll());
-    restoreScroll();
+    if (!location.hash) restoreScroll();
 
     const settingsKey = "picoflux:reeder:settings";
     const defaults = {
@@ -609,7 +623,7 @@
     const saveSettings = () => { const device={...settings}; delete device.entryDirection; delete device.markReadOnView; try { localStorage.setItem(settingsKey, JSON.stringify(device)); } catch (_) {} };
     const csrf = () => document.body.dataset.csrfToken || "";
     const rows = () => [...document.querySelectorAll(".rc-row")];
-    const rowData = (row) => ({id: Number(row.dataset.entryId), url: row.querySelector(".rc-row-inner")?.href, originalUrl: row.dataset.originalUrl, title: row.querySelector(".rc-row-title")?.textContent.trim(), read: row.classList.contains("read"), starred: row.querySelector(".rc-row-time")?.textContent.includes("★")});
+    const rowData = (row) => ({id: Number(row.dataset.entryId), url: row.querySelector(".rc-row-inner")?.href, originalUrl: row.dataset.originalUrl, title: row.querySelector(".rc-row-title")?.textContent.trim(), read: row.classList.contains("read"), starred: row.dataset.starred === "true"});
     const boundRows = new WeakSet();
     const boundPulls = new WeakSet();
     const haptic = () => navigator.vibrate?.(8);
@@ -940,17 +954,34 @@
         applyFocus();
     }
 
+    function createSwipeAction(side, action) {
+        const icons = { read: "read", star: "star", save: "later", open: "external" };
+        if (!Object.hasOwn(icons, action)) return null;
+        const behind = document.createElement("span");
+        behind.className = `rc-swipe ${side}`;
+        behind.dataset.action = action;
+        behind.setAttribute("aria-hidden", "true");
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("class", "icon");
+        const use = document.createElementNS(svg.namespaceURI, "use");
+        setIconSymbol(use, icons[action]);
+        svg.append(use);
+        behind.append(svg);
+        return behind;
+    }
+
     function attachRows(scope = document) {
         scope.querySelectorAll(".rc-row").forEach(row => {
             if (document.body.dataset.entrySwipe === "false" || boundRows.has(row)) return;
             boundRows.add(row);
-            const right = settings.swipeRight, left = settings.swipeLeft;
-            if (right !== "none") { const behind = document.createElement("span"); behind.className = "rc-swipe left"; behind.dataset.action = right; behind.textContent = right === "read" ? "Read" : right === "star" ? "Star" : right === "save" ? "Later" : "Open"; row.prepend(behind); }
-            if (left !== "none") { const behind = document.createElement("span"); behind.className = "rc-swipe right"; behind.dataset.action = left; behind.textContent = left === "read" ? "Read" : left === "star" ? "Star" : left === "save" ? "Later" : "Open"; row.append(behind); }
+            const left = createSwipeAction("left", settings.swipeRight);
+            const right = createSwipeAction("right", settings.swipeLeft);
+            if (left) row.prepend(left);
+            if (right) row.append(right);
 
             let gesture = null, longPress, swipeFrame = 0, pendingSwipe = null;
             row.addEventListener("pointerdown", event => {
-                if (event.button !== 0 || event.target.closest("input,button,select")) return;
+                if (event.pointerType === "mouse" || event.button !== 0 || event.target.closest("input,button,select")) return;
                 const fromEdge = event.clientX - root.getBoundingClientRect().left < 20;
                 gesture = {x:event.clientX,y:event.clientY,fromEdge,dx:0,moved:false,pointerId:event.pointerId};
                 longPress = setTimeout(() => { if (gesture && !gesture.moved) { gesture.menu = true; haptic(); showRowMenu(row,{x:event.clientX,y:event.clientY}); } }, 450);
@@ -1112,10 +1143,28 @@
         rows().forEach(row=>observer.observe(row));
     }
 
+    const folderStorageKey = "picoflux:reeder:collapsed-folders";
+    const collapsedFolders = new Set();
+    try {
+        const folders = JSON.parse(localStorage.getItem(folderStorageKey) || "[]");
+        if (Array.isArray(folders)) folders.filter(id => typeof id === "string").forEach(id => collapsedFolders.add(id));
+    } catch (_) {}
+
+    function setFolderExpanded(folder, expanded) {
+        folder.querySelector(".rc-disclose")?.setAttribute("aria-expanded", String(expanded));
+        const children = folder.querySelector(".rc-children");
+        if (children) children.hidden = !expanded;
+    }
+
+    function applyFolderState(scope) {
+        scope.querySelectorAll("[data-reeder-folder]").forEach(folder =>
+            setFolderExpanded(folder, !collapsedFolders.has(folder.dataset.reederFolder)));
+    }
+
     function initializeS5(scope = document) {
-        applySettings(); attachRows(scope); addFocusButton(); applyFocus();
+        applySettings(); applyFolderState(scope); attachRows(scope); addFocusButton(); applyFocus();
         attachPull(document.querySelector("[data-pane=list] .rc-scroll"),"list");
-        attachPull(document.querySelector("[data-pane=article] .rc-scroll"),"article");
+        attachPull(document.querySelector(".rc-article-pane .rc-scroll"),"article");
         const initObserver = () => observeReadOnScroll();
         if (window.requestIdleCallback && settings.markOnScroll) window.requestIdleCallback(initObserver, {timeout:500});
         else initObserver();
@@ -1124,6 +1173,17 @@
     document.addEventListener("click", event => {
         const listSettingsButton=event.target.closest("[data-reeder-list-settings]");if(listSettingsButton){event.preventDefault();showListSettings();return;}
         const articleSettingsButton=event.target.closest("[data-reeder-article-settings]");if(articleSettingsButton){event.preventDefault();showArticleSettings();return;}
+        const disclosure = event.target.closest(".rc-disclose");
+        const folder = disclosure?.closest("[data-reeder-folder]");
+        if (folder) {
+            const id = folder.dataset.reederFolder;
+            const expanded = disclosure.getAttribute("aria-expanded") !== "true";
+            if (expanded) collapsedFolders.delete(id);
+            else collapsedFolders.add(id);
+            setFolderExpanded(folder, expanded);
+            try { localStorage.setItem(folderStorageKey, JSON.stringify([...collapsedFolders])); } catch (_) {}
+            return;
+        }
         if (Date.now() < suppressClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); return; }
         const image=event.target.closest("[data-pane=article] .body img,.rc-hero");if(image){event.preventDefault();lightbox(image);return;}
         const mark=event.target.closest(".rc-list form[action$='mark-all-as-read'] button");if(mark&&settings.askBefore&&!mark.closest("form").dataset.confirmed){event.preventDefault();event.stopImmediatePropagation();confirmMarkAll(mark.closest("form"));return;}
@@ -1172,7 +1232,12 @@
         const row = selectedRow() || document.querySelector(".rc-row");
         if (row) action === "read" ? toggleRead(row) : action === "star" ? toggleStar(row) : saveLater(row);
     }
-    function moveSource(delta) { const sources=[...document.querySelectorAll(".rc-source-list .rc-src")],index=sources.findIndex(x=>x.classList.contains("selected")),target=sources[(index+delta+sources.length)%sources.length];if(target)navigate(target.href); }
+    function moveSource(delta) {
+        const sources = [...document.querySelectorAll(".rc-source-list .rc-src")].filter(source => !source.closest("[hidden]"));
+        const index = sources.findIndex(source => source.classList.contains("selected"));
+        const target = sources[(index + delta + sources.length) % sources.length];
+        if (target) navigate(target.href);
+    }
     function readerToggle(){const form=document.querySelector("form[action*='/entry/download/']");if(form)submitPaneAction(form)}
     function articleNeighbour(direction) { const link=document.querySelector(`[data-pane=article] [data-nav="${direction}"]`);if(link)navigate(link.href); }
     function listMove(delta) { const list=rows(); if(!list.length)return;const current=selectedRow();const index=current?list.indexOf(current):-1;selectRow(list[Math.max(0,Math.min(list.length-1,index+delta))]); }
@@ -1184,7 +1249,10 @@
             if(event.key==="Escape" && isOverlayOpen()) closeOverlay();
             return;
         }
+        if (root.dataset.view === "management") return;
         const key=event.key,mod=event.metaKey||event.ctrlKey;let handled=true;
+        if (key === "Enter" && event.target.closest("a[href],button,summary")) return;
+        if (key === " " && event.target.closest(".rc-disclose")) return;
         if(mod&&/^[123]$/.test(key)){navigateFilter({1:"starred",2:"unread",3:"all"}[key]);event.preventDefault();return;}
         if(mod||event.altKey)return;
         const article=root.dataset.view==="article";

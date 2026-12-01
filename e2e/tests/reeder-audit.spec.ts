@@ -108,6 +108,205 @@ async function articleURL(page: Page, listURL = "/entries/all") {
 }
 
 test.describe("audit regressions", () => {
+  test("pagination aligns controls, keeps search in its toolbar, and returns to list top", async ({ page, browser }) => {
+    const feedURL = await setup(page);
+    const allURL = new URL(feedURL).pathname + "/all";
+    const changePageSize = async (size?: string) => {
+      await page.goto("/settings");
+      const field = page.locator("#form-entries-per-page");
+      const old = await field.inputValue();
+      if (size && old !== size) {
+        await field.fill(size);
+        await Promise.all([
+          page.waitForNavigation(),
+          field.locator("xpath=ancestor::form").locator("button[type=submit]").last().click(),
+        ]);
+        await expect(field).toHaveValue(size);
+      }
+      return old;
+    };
+    const previousSize = await changePageSize("5");
+    try {
+      await page.goto(allURL);
+      const footer = page.getByRole("navigation", {name:"List pagination"});
+      const top = footer.getByRole("link", {name:"Back to top"});
+      const links = footer.locator(".rc-page-links");
+      await expect(links.getByRole("link", {name:"Previous"})).toHaveAttribute("aria-disabled", "true");
+      await expect(links.getByRole("link", {name:"First"})).toHaveAttribute("aria-disabled", "true");
+      const list = page.locator("[data-pane=list]");
+      const scroll = list.locator(".rc-scroll");
+      await top.scrollIntoViewIfNeeded();
+      const geometry = await footer.evaluate(nav => {
+        const links = Array.from(nav.querySelectorAll(".rc-page-links > *"), el => el.getBoundingClientRect());
+        const top = nav.querySelector(".rc-page-top")!.getBoundingClientRect();
+        const bar = document.querySelector("[data-pane=list] .rc-bar")!.getBoundingClientRect();
+        const search = document.querySelector("[data-pane=list] .rc-search-inline input")!.getBoundingClientRect();
+        const submit = document.querySelector("[data-pane=list] .rc-search-inline button")!.getBoundingClientRect();
+        return {
+          aligned: links.length === 4 && links.every(link => Math.abs(link.top - links[0].top) < 1 && Math.abs(link.width - links[0].width) < 1),
+          rowsClear: links.every(link => link.bottom <= top.top) && top.bottom <= bar.top,
+          toolbarFits: [search, submit].every(ctrl => ctrl.top >= bar.top && ctrl.bottom <= bar.bottom && ctrl.right <= bar.right),
+        };
+      });
+      expect(geometry).toEqual({aligned:true, rowsClear:true, toolbarFits:true});
+      await page.screenshot({path:test.info().outputPath("reeder-pagination.png")});
+      await top.focus();
+      await page.keyboard.press("Enter");
+      await expect(list.locator("#reeder-list-top")).toBeFocused();
+      await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBe(0);
+      await expect(page).toHaveURL(allURL);
+
+      await links.getByRole("link", {name:"Next"}).click();
+      await expect(page).toHaveURL(allURL + "?offset=5");
+      await expect(links.getByRole("link", {name:"Previous"})).toHaveAttribute("rel", "prev");
+      await links.getByRole("link", {name:"Last"}).click();
+      await expect(page).toHaveURL(allURL + "?offset=10");
+      await expect(links.getByRole("link", {name:"Next"})).toHaveAttribute("aria-disabled", "true");
+      await links.getByRole("link", {name:"First"}).click();
+      await expect(page).toHaveURL(allURL);
+      await page.goto("/search?q=Extra&unread=1");
+      const searchNext = await links.getByRole("link", {name:"Next"}).getAttribute("href");
+      const searchParams = new URL(searchNext!, page.url()).searchParams;
+      expect(Object.fromEntries(searchParams)).toEqual({offset:"5", q:"Extra", unread:"1"});
+
+      const noJS = await browser.newContext({
+        storageState: await page.context().storageState(),
+        javaScriptEnabled: false,
+        viewport: {width:320, height:480},
+      });
+      try {
+        const screen = await noJS.newPage();
+        await screen.goto(new URL(allURL, page.url()).href);
+        const noJSFooter = screen.getByRole("navigation", {name:"List pagination"});
+        const noJSScroll = screen.locator("[data-pane=list] .rc-scroll");
+        const noJSTop = noJSFooter.getByRole("link", {name:"Back to top"});
+        await noJSTop.scrollIntoViewIfNeeded();
+        await expect.poll(() => noJSScroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+        await noJSTop.click();
+        await expect.poll(() => noJSScroll.evaluate(el => el.scrollTop)).toBe(0);
+        await noJSFooter.getByRole("link", {name:"Next"}).click();
+        await expect(screen).toHaveURL(new URL(allURL + "?offset=5", page.url()).href);
+      } finally {
+        await noJS.close();
+      }
+    } finally {
+      await changePageSize(previousSize);
+    }
+  });
+
+  test("management pages align the heading, actions, and form at every pane width", async ({ browser, page }) => {
+    await login(page);
+    await setTheme(page);
+    const assertLayout = async (screen: Page, control: string) => {
+      const heading = screen.locator("#page-header-title");
+      await expect(heading).toBeInViewport();
+      const geometry = await heading.evaluate((title, selector) => {
+        const box = title.getBoundingClientRect();
+        const field = document.querySelector(selector)!.getBoundingClientRect();
+        const scroll = title.closest(".rc-scroll")!;
+        return {
+          headingInset: box.left,
+          alignment: Math.abs(box.left - field.left),
+          overflow: scroll.scrollWidth - scroll.clientWidth,
+          clippedActions: Array.from(title.parentElement!.querySelectorAll("nav :is(a, button)")).some(action => {
+            const item = action.getBoundingClientRect();
+            return item.left < 0 || item.right > document.documentElement.clientWidth;
+          }),
+        };
+      }, control);
+      expect(geometry.headingInset).toBeGreaterThanOrEqual(12);
+      expect(geometry.alignment).toBeLessThanOrEqual(1);
+      expect(geometry.overflow).toBeLessThanOrEqual(1);
+      expect(geometry.clippedActions).toBe(false);
+    };
+
+    await page.goto("/sources");
+    const addFeed = page.locator('[data-pane="sources"]').getByRole("link", {name:"Add feed", exact:true});
+    await addFeed.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL("/subscribe");
+    await assertLayout(page, "#form-url");
+    const management = page.locator('[data-view="management"]');
+    await expect(management.locator('[data-pane="sources"]')).toBeHidden();
+    await expect(management.locator('[data-pane="article"]')).toHaveCSS("left", "0px");
+    const back = management.locator(".rc-top").getByRole("link", {name:"Feeds", exact:true});
+    await expect(back).toHaveAttribute("href", "/sources");
+    await page.screenshot({path:test.info().outputPath("reeder-new-feed.png")});
+
+    await page.getByText("Advanced Options", {exact:true}).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#form-proxy-url")).toBeVisible();
+    await page.getByRole("button", {name:"Find a feed"}).scrollIntoViewIfNeeded();
+    await expect(page.getByRole("button", {name:"Find a feed"})).toBeInViewport();
+    await back.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL("/sources");
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "sources");
+
+    await page.goto("/import");
+    await assertLayout(page, "#form-file");
+    await page.goto("/settings");
+    await assertLayout(page, "#main form");
+    await back.click();
+    await expect(page).toHaveURL("/sources");
+
+    const noJS = await browser.newContext({
+      storageState: await page.context().storageState(),
+      javaScriptEnabled: false,
+      viewport: {width:320, height:640},
+    });
+    try {
+      const screen = await noJS.newPage();
+      await screen.goto(new URL("/subscribe", page.url()).href);
+      await assertLayout(screen, "#form-url");
+      await screen.locator(".rc-top").getByRole("link", {name:"Feeds", exact:true}).click();
+      await expect(screen).toHaveURL(page.url());
+    } finally {
+      await noJS.close();
+    }
+  });
+
+  test("labelled navigation keeps unread and all filters visible and scoped to the feed", async ({ page }) => {
+    const feedURL = await setup(page);
+    const feedPath = new URL(feedURL).pathname;
+    await page.goto(feedPath);
+    const list = page.locator("[data-pane=list]");
+    const filters = list.locator(".rc-filter");
+    const unread = filters.getByRole("link", {name:"Unread", exact:true});
+    const all = filters.getByRole("link", {name:"All Items", exact:true});
+    const starred = filters.getByRole("link", {name:"Starred", exact:true});
+    await expect(unread).toBeVisible();
+    await expect(all).toBeVisible();
+    await expect(starred).toBeVisible();
+    await expect(unread).toHaveAttribute("aria-current", "page");
+    const filterBox = await filters.boundingBox();
+    const scrollBox = await list.locator(".rc-scroll").boundingBox();
+    expect(filterBox && scrollBox && filterBox.y + filterBox.height <= scrollBox.y).toBe(true);
+    await list.getByRole("link", {name:"Feeds", exact:true}).click();
+    await expect(page).toHaveURL("/sources");
+    const sources = page.locator("[data-pane=sources]");
+    await expect(sources.locator(".rc-source-list")).toHaveAttribute("data-filter", "unread");
+    await expect(sources.getByRole("link", {name:"Settings", exact:true}).locator("use")).toHaveAttribute("href", "#icon-settings");
+    await sources.locator(`.rc-src.child[href="${feedPath}"]`).first().click();
+    await expect(page).toHaveURL(feedPath);
+    await all.click();
+    const allPath = `${feedPath}/all`;
+    await expect(page).toHaveURL(allPath);
+    await expect(all).toHaveAttribute("aria-current", "page");
+    await list.locator(".rc-row-inner").first().click();
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+    const back = page.locator('[data-pane="article"] [data-nav="close"]');
+    await expect(back).toHaveText("All Items");
+    await expect(back).toHaveAttribute("href", allPath);
+    await back.click();
+    await expect(page).toHaveURL(allPath);
+    await expect(all).toHaveAttribute("aria-current", "page");
+    await unread.click();
+    await expect(page).toHaveURL(feedPath);
+    await expect(unread).toHaveAttribute("aria-current", "page");
+    await page.screenshot({path:test.info().outputPath("reeder-labelled-navigation.png")});
+  });
+
   test("sidebar scope and filter follow partial navigation", async ({ page }) => {
     const feedURL = await setup(page);
     const feedID = feedURL.match(/\/feed\/(\d+)/)?.[1];
@@ -177,7 +376,7 @@ test.describe("audit regressions", () => {
     await page.goto("/entries/all");
     const row = page.locator(".rc-row").first();
     const id = Number(await row.getAttribute("data-entry-id"));
-    if ((await row.locator(".rc-row-time").textContent())?.includes("★")) {
+    if ((await row.getAttribute("data-starred")) === "true") {
       await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
       await page.reload();
     }
@@ -198,7 +397,7 @@ test.describe("audit regressions", () => {
     await page.goBack();
     await expect(page.locator(`.rc-row[data-entry-id="${id}"]`)).toBeVisible();
     release();
-    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-star .icon`)).toBeVisible();
   });
 
   test("lost accepted toolbar response reconciles without relying on acknowledgement", async ({ page }) => {
@@ -229,7 +428,7 @@ test.describe("audit regressions", () => {
     await expect(page.locator(".rc")).toHaveAttribute("data-view", "list");
     const listRow = page.locator(`.rc-row[data-entry-id="${id}"]`);
     await expect(listRow).toBeVisible();
-    await expect(listRow.locator(".rc-row-time")).toContainText("★");
+    await expect(listRow.locator(".rc-row-star .icon")).toBeVisible();
   });
 
   test("direct article write reconciles a newly committed cross-scope list", async ({ page }) => {
@@ -389,7 +588,7 @@ test.describe("audit regressions", () => {
     await page.goto("/entries/all");
     const row = page.locator(".rc-row").first();
     const id = Number(await row.getAttribute("data-entry-id"));
-    if ((await row.locator(".rc-row-time").textContent())?.includes("★")) {
+    if ((await row.getAttribute("data-starred")) === "true") {
       await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
       await page.reload();
     }
@@ -413,10 +612,10 @@ test.describe("audit regressions", () => {
     void page.goBack();
     await capturedGate;
     await page.keyboard.press("s");
-    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-star .icon`)).toBeVisible();
     release();
     await page.waitForTimeout(300);
-    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-star .icon`)).toBeVisible();
   });
 
   test("source-only refresh does not bless the retained list validator", async ({ page }) => {
@@ -766,6 +965,122 @@ test.describe("audit regressions", () => {
     assertCSP();
   });
 
+  test("swipe backgrounds and glyphs appear only on the active side", async ({ page }) => {
+    test.skip(!test.info().project.use.hasTouch, "real touch requires a touch project");
+    const feedURL = await setup(page);
+    await page.goto(feedURL);
+    const row = page.locator(".rc-row").first();
+    const left = row.locator(".rc-swipe.left");
+    const right = row.locator(".rc-swipe.right");
+    await expect(left).toHaveCSS("visibility", "hidden");
+    await expect(right).toHaveCSS("visibility", "hidden");
+    await expect(left.locator("use")).toHaveAttribute("href", "#icon-read");
+    await expect(right.locator("use")).toHaveAttribute("href", "#icon-star");
+    await expect(left).toHaveText("");
+    await expect(right).toHaveText("");
+    await expect(row.locator(".rc-row-inner")).toHaveCSS("background-color", await row.evaluate(element => getComputedStyle(element.closest(".rc-pane")!).backgroundColor));
+    await row.scrollIntoViewIfNeeded();
+    const box = await row.boundingBox();
+    if (!box) throw new Error("row missing");
+    const session = await page.context().newCDPSession(page);
+    try {
+      for (const [direction, active, inactive] of [[1, left, right], [-1, right, left]] as const) {
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await session.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x, y, id:1}]});
+        await session.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{x:x + direction * 45, y, id:1}]});
+        await expect(active).toHaveCSS("visibility", "visible");
+        await expect(active).toHaveCSS("opacity", "0.82");
+        await expect(inactive).toHaveCSS("visibility", "hidden");
+        expect(await active.locator("use").evaluate(use => (use as SVGUseElement).getBBox().width)).toBeGreaterThan(0);
+        await session.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{x:x + direction * 100, y, id:1}]});
+        await expect(active).toHaveCSS("opacity", "1");
+        await expect(inactive).toHaveCSS("visibility", "hidden");
+        await session.send("Input.dispatchTouchEvent", {type:"touchCancel", touchPoints:[]});
+        await expect(active).toHaveCSS("visibility", "hidden");
+        await expect(row.locator(".rc-row-inner")).toHaveCSS("transform", "none");
+      }
+    } finally { await session.detach(); }
+  });
+
+  test("read and star indicators update without replacing the timestamp", async ({ page }) => {
+    const feedURL = await setup(page);
+    await page.goto(feedURL);
+    const row = page.locator(".rc-row").first();
+    const timestamp = row.locator("time");
+    const dateTime = await timestamp.getAttribute("datetime");
+    expect(dateTime).toBeTruthy();
+    await expect(row.locator(".rc-row-unread .icon")).toBeVisible();
+    await expect(row.locator(".rc-row-star .icon")).toBeHidden();
+    const id = Number(await row.getAttribute("data-entry-id"));
+    const retainedRow = page.locator(`.rc-row[data-entry-id="${id}"]`);
+    await retainedRow.locator(".rc-row-inner").focus();
+    await page.keyboard.press("s");
+    await expect(retainedRow.locator(".rc-row-star .icon")).toBeVisible();
+    await expect(retainedRow.locator(".rc-row-star use")).toHaveAttribute("href", "#icon-unstar");
+    expect(await retainedRow.locator(".rc-row-star use").evaluate(use => (use as SVGUseElement).getBBox().width)).toBeGreaterThan(0);
+    await page.keyboard.press("s");
+    await expect(retainedRow.locator(".rc-row-star .icon")).toBeHidden();
+    await expect(retainedRow.locator("time")).toHaveAttribute("datetime", dateTime!);
+    await page.keyboard.press("m");
+    await expect(retainedRow.locator(".rc-row-unread .icon")).toBeHidden();
+  });
+
+  test("folder disclosure persists and hides zero-count feeds for the active filter", async ({ page }) => {
+    await page.setViewportSize({width:1180, height:760});
+    const feedURL = await setup(page);
+    const zeroFeedURL = await subscribe(page);
+    const id = zeroFeedURL.match(/\/feed\/(\d+)/)?.[1];
+    expect(id).toBeTruthy();
+    const auth = { Authorization: `Basic ${Buffer.from("admin:test123").toString("base64")}` };
+    expect((await page.request.put(`/v1/feeds/${id}/mark-all-as-read`, {headers:auth})).ok()).toBe(true);
+    const zeroPath = new URL(zeroFeedURL).pathname;
+    const feedPath = new URL(feedURL).pathname;
+    await page.goto("/unread");
+    await expect(page.locator(`.rc-source-list a[href="${zeroPath}"]`)).toHaveCount(0);
+    const folder = page.locator(".rc-folder").filter({has:page.locator(`.rc-src.child[href="${feedPath}"]`)});
+    const disclosure = folder.locator(".rc-disclose");
+    await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    await disclosure.click();
+    await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    await expect(folder.locator(".rc-children")).toBeHidden();
+    await expect(page).toHaveURL("/unread");
+    await page.reload();
+    await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    await disclosure.press("Enter");
+    await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    await expect(folder.locator(".rc-children")).toBeVisible();
+    await page.goto("/entries/all");
+    await expect(page.locator(`.rc-source-list a[href="${zeroPath}/all"]`).first()).toBeVisible();
+    await page.goto(zeroPath);
+    await expect(page.locator(`.rc-source-list a.selected[href="${zeroPath}"]`).first()).toBeVisible();
+  });
+
+  test("mouse wheel scrolls both Reeder feed and article lists", async ({ page }) => {
+    test.skip(test.info().project.use.hasTouch, "uses the desktop mouse input path");
+    await page.setViewportSize({width:1180, height:510});
+    await login(page);
+    await setTheme(page);
+    const feedURL = await subscribe(page, "perf.xml");
+    const auth = { Authorization: `Basic ${Buffer.from("admin:test123").toString("base64")}` };
+    for (let i=0; i<10; i++) {
+      const response = await page.request.post("/v1/feeds", {headers:auth, data:{feed_url:`http://127.0.0.1:8096/fixtures/main.xml?wheel=${Date.now()}-${i}`}});
+      expect(response.ok()).toBeTruthy();
+    }
+    await page.goto(feedURL);
+    for (const name of ["sources", "list"]) {
+      const scroll = page.locator(`[data-pane="${name}"] .rc-scroll`);
+      await expect.poll(() => scroll.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+      await expect(scroll).toHaveCSS("scrollbar-width", "auto");
+      const box = await scroll.boundingBox();
+      if (!box) throw new Error(`Missing ${name} scroll area`);
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 360);
+      await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    }
+    await page.screenshot({path:test.info().outputPath("reeder-desktop.png")});
+  });
+
   test("swipe mutation reaches server state", async ({ page }) => {
     test.skip(!test.info().project.use.hasTouch, "real touch requires a touch project");
     const feedURL = await setup(page);
@@ -835,7 +1150,7 @@ test.describe("audit regressions", () => {
     await star.click();
     await expect(star).toHaveAttribute("aria-label", /Unstar/i);
     await page.goBack();
-    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-star .icon`)).toBeVisible();
 
     await page.goto("/starred");
     await expect(page.locator(`.rc-row[data-entry-id="${id}"]`)).toHaveCount(1);
@@ -867,16 +1182,20 @@ test.describe("audit regressions", () => {
   });
 
   test("second page mutation revalidates a retained list on Back", async ({ page, context }) => {
-    await setup(page);
-    await page.goto("/entries/all");
+    const feedURL = await setup(page);
+    const allURL = feedURL.replace("/entries", "/entries/all");
+    await page.goto(allURL);
     const id = await entryID(page);
-    await page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-inner`).click();
+    const row = page.locator(`.rc-row[data-entry-id="${id}"]`);
+    await expect(row).toHaveAttribute("data-starred", "false");
+    await row.locator(".rc-row-inner").click();
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
     const other = await context.newPage();
-    await other.goto("/entries/all");
+    await other.goto(allURL);
     const response = await other.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await other.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
     expect(await response.json()).toEqual({starred:true});
     await page.goBack();
-    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-star .icon`)).toBeVisible();
     await other.close();
   });
 

@@ -88,6 +88,10 @@ test.describe("non-root Reeder BASE_URL", () => {
     await expect(page).toHaveURL(baseURL + basePath + "/sources");
     await page.keyboard.press("+");
     await expect(page).toHaveURL(baseURL + basePath + "/subscribe");
+    const back = page.locator('[data-view="management"] .rc-top').getByRole("link", {name:"Feeds", exact:true});
+    await expect(back).toHaveAttribute("href", basePath + "/sources");
+    await back.click();
+    await expect(page).toHaveURL(baseURL + basePath + "/sources");
 
     await prefixed(page, "/tags/entries/entries/all");
     await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "all");

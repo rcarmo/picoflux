@@ -4,10 +4,9 @@ picoflux
 **Picoflux is a self-hosted feed reader based on [Miniflux 2](https://github.com/miniflux/v2).**
 It uses embedded, pure-Go SQLite, so you can run it without a separate database server.
 
-[Download v0.1.0](https://github.com/rcarmo/picoflux/releases/tag/v0.1.0) for
+[Download v0.1.1](https://github.com/rcarmo/picoflux/releases/tag/v0.1.1) for
 Linux or macOS (amd64 or arm64), or use the container images below.
-This release includes Reeder Classic, e-ink improvements, and changes to
-credential handling and feed refreshes.
+This patch improves Reeder Classic navigation, feed management, and pagination.
 
 > [!NOTE]
 > This is an unofficial, community-maintained fork. It is **not** affiliated
@@ -47,8 +46,9 @@ feeds via OPML.
 
 ### Upgrading an existing Picoflux installation
 
-Back up SQLite before upgrading to v0.1.0. The upgrade enforces
-case-insensitive category names within each account and migrates existing API
+Back up SQLite before upgrading. If you are upgrading from a version older
+than v0.1.0, the upgrade enforces case-insensitive category names within each
+account and migrates existing API
 and Fever tokens to digests. Existing tokens keep working. If two category
 names differ only by case, rename one before upgrading. See [SECURITY.md](SECURITY.md)
 for the collision check and guidance on protecting older backups and SQLite journals.
@@ -62,7 +62,7 @@ Installation
 ### Binary
 
 Download the binary for your platform and verify it against the matching
-SHA-256 file from the [v0.1.0 release](https://github.com/rcarmo/picoflux/releases/tag/v0.1.0).
+SHA-256 file from the [v0.1.1 release](https://github.com/rcarmo/picoflux/releases/tag/v0.1.1).
 Rename the binary to `picoflux`. Set `DATABASE_URL` to a SQLite file in a
 directory writable by the account running Picoflux. The server applies SQLite
 migrations at startup. To initialise a database and create an admin:
@@ -93,7 +93,7 @@ keep your existing database mount.
 ```yaml
 services:
   picoflux:
-    image: ghcr.io/rcarmo/picoflux:0.1.0
+    image: ghcr.io/rcarmo/picoflux:0.1.1
     ports:
       - "127.0.0.1:8080:8080"
     environment:
@@ -108,14 +108,14 @@ services:
 Open <http://127.0.0.1:8080>. Once the admin account exists, remove the
 bootstrap settings (`CREATE_ADMIN`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD`)
 from subsequent starts. The distroless image is
-`ghcr.io/rcarmo/picoflux:0.1.0-distroless`; make sure its non-root user can
+`ghcr.io/rcarmo/picoflux:0.1.1-distroless`; make sure its non-root user can
 write to the mounted data directory if you switch images.
 
 Releases & CI
 -------------
 
 The binary and container release workflows run when a version tag such as
-`v0.1.0` is pushed:
+`v0.1.1` is pushed:
 
 - **`release.yml`** builds `linux-amd64`, `linux-arm64`, `darwin-amd64`, and
   `darwin-arm64` with the corresponding native Makefile targets, then attaches

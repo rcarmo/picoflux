@@ -222,7 +222,7 @@ func TestReederGlyphsAreBundled(t *testing.T) {
 		t.Fatal("BinaryBundles does not contain sprite.svg")
 	}
 	for _, name := range []string{
-		"chevron-left", "chevron-right", "more", "close", "dot", "lines", "filter",
+		"chevron-left", "chevron-right", "page-first", "page-last", "more", "close", "dot", "lines", "filter",
 		"search", "share", "star", "reader", "later", "check-circle", "arrow-up",
 		"arrow-down", "external", "copy", "link", "focus",
 	} {

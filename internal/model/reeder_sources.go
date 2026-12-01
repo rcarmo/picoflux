@@ -38,6 +38,11 @@ func (f ReederFeed) Count(filter string) int {
 	}
 }
 
+// VisibleIn keeps feeds with matching entries and the active feed in the sidebar.
+func (f ReederFeed) VisibleIn(filter, scopeType string, scopeID int64) bool {
+	return f.Count(filter) > 0 || (scopeType == "feed" && scopeID == f.ID)
+}
+
 // ReederCategory is a category and its nested feeds.
 type ReederCategory struct {
 	ID      int64
