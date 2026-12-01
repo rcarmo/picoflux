@@ -72,6 +72,7 @@
     {{ end -}}
 </head>
 <body
+    data-base-path="{{ routePath "/" }}"
     data-service-worker-url="{{ routePath "/js/%s/%s.js" .sw_js_checksum "service-worker" }}"
     {{ if .csrf }}data-csrf-token="{{ .csrf }}"{{ end }}
     data-add-subscription-url="{{ routePath "/subscribe" }}"

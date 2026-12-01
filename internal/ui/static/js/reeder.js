@@ -7,6 +7,17 @@
     if (!root || !window.picofluxHTMLPolicy) return;
 
     const policy = window.picofluxHTMLPolicy;
+    const configuredBasePath = (document.body.dataset.basePath || "/").replace(/\/+$/, "");
+    const appBasePath = configuredBasePath === "/" ? "" : configuredBasePath;
+    const withBasePath = rawPath => {
+        if (typeof rawPath !== "string" || !rawPath.startsWith("/") || !appBasePath) return rawPath;
+        return rawPath === appBasePath || rawPath.startsWith(`${appBasePath}/`) ? rawPath : appBasePath + rawPath;
+    };
+    const routePathForURL = rawURL => {
+        const path = new URL(rawURL, location.href).pathname;
+        if (appBasePath && (path === appBasePath || path.startsWith(`${appBasePath}/`))) return path.slice(appBasePath.length) || "/";
+        return path;
+    };
     const reederCsrf = () => document.body.dataset.csrfToken || "";
     const scrollPrefix = "picoflux:reeder:scroll:";
     let navigationController = null;
@@ -251,11 +262,10 @@
         const isCurrent = () => retainedRequestIsCurrent(expectedGeneration, requestedURL, controller);
         try {
             if (!retainedListDirty) {
-                const fragmentPath = document.body.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
                 const params = new URLSearchParams(state);
                 const headers = {"X-Requested-With":"XMLHttpRequest"};
                 if (retainedListValidator) headers["If-None-Match"] = retainedListValidator;
-                const check = await fetch(`${fragmentPath}/reeder/sources?${params}`, {credentials:"same-origin", headers, signal:controller.signal});
+                const check = await fetch(withBasePath(`/reeder/sources?${params}`), {credentials:"same-origin", headers, signal:controller.signal});
                 if (!isCurrent()) return;
                 if (check.status === 304) {
                     retainedListValidatedAt = Date.now();
@@ -298,9 +308,10 @@
         loadingTimer = 0;
         root.classList.remove("rc-loading");
         window.dispatchEvent(new CustomEvent("picoflux:reeder:before-navigate"));
-        const target = new URL(url, location.href);
+        const target = new URL(withBasePath(url), location.href);
         if (target.origin !== location.origin) return location.assign(target.href);
         const targetURL = target.pathname + target.search;
+        const targetPath = routePathForURL(target.href);
         if (historyRestore && root.dataset.view === "article" && targetURL === retainedListURL && pane("list")) {
             saveScroll(renderedURL);
             root.dataset.view = "list";
@@ -322,12 +333,13 @@
         try {
             const beforeState = committed?.state || sourceStateForURL(renderedURL);
             const targetState = sourceStateForURL(target.href);
-            const targetIsEntry = target.pathname.includes("/entry/");
+            const targetSegments = targetPath.split("/").filter(Boolean);
+            const targetIsEntry = targetSegments.at(-2) === "entry" && /^\d+$/.test(targetSegments.at(-1) || "");
             const currentIsEntry = root.dataset.view === "article";
-            const panes = target.pathname.endsWith("/sources") ? "all" : targetIsEntry && (mode === "push" || currentIsEntry) ? "article" : "list,article";
+            const panes = targetPath === "/sources" ? "all" : targetIsEntry && (mode === "push" || currentIsEntry) ? "article" : "list,article";
             currentNavigationPanes = panes === "all" ? paneNames : panes.split(",");
             const response = await fetchDocument(target.href, {headers: {"X-Reeder-Panes": panes}});
-            if (response.redirected && new URL(response.url).pathname === "/") throw new Error("authentication redirect");
+            if (response.redirected && routePathForURL(response.url) === "/") throw new Error("authentication redirect");
             const doc = parseDocument(await response.text());
             await new Promise(requestAnimationFrame);
             if (generation !== navigationGeneration) return;
@@ -348,15 +360,16 @@
     }
 
     function sourceStateForURL(rawURL) {
-        const url = new URL(rawURL, location.href);
-        const path = url.pathname;
-        const feed = path.match(/\/(?:unread\/|starred\/)?feed\/(\d+)/)?.[1];
-        const category = path.match(/\/(?:unread\/|starred\/)?category\/(\d+)/)?.[1];
+        const url = new URL(withBasePath(rawURL), location.href);
+        const path = routePathForURL(url.href);
+        const feed = path.match(/^\/(?:unread\/|starred\/)?feed\/(\d+)\//)?.[1];
+        const category = path.match(/^\/(?:unread\/|starred\/)?category\/(\d+)\//)?.[1];
         let filter = "all";
-        if (path.startsWith("/history")) filter = "history";
-        else if (path.startsWith("/unread") || path.includes("/entries") && !path.includes("/all") && !path.includes("/starred")) filter = "unread";
-        else if (path.startsWith("/starred") || path.includes("/entries/starred")) filter = "starred";
-        if (path.startsWith("/search") && url.searchParams.get("unread") === "1") filter = "unread";
+        if (/^\/history(?:\/|$)/.test(path)) filter = "history";
+        else if (/^\/(?:unread|starred)(?:\/|$)/.test(path)) filter = path.startsWith("/starred/") || path === "/starred" ? "starred" : "unread";
+        else if (/^\/(?:feed|category)\/\d+\/entries$/.test(path)) filter = "unread";
+        else if (/^\/(?:feed|category)\/\d+\/entries\/starred$/.test(path)) filter = "starred";
+        else if (/^\/search(?:\/|$)/.test(path) && url.searchParams.get("unread") === "1") filter = "unread";
         return {filter, scope: feed ? `feed:${feed}` : category ? `category:${category}` : "all"};
     }
 
@@ -369,10 +382,9 @@
             if (!isCurrent()) return;
             const sourceList = pane("sources")?.querySelector(".rc-source-list");
             if (!sourceList) return;
-            const fragmentPath = document.querySelector(".rc")?.closest("body")?.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
             const params = new URLSearchParams(requestedState);
             try {
-                const response = await fetchDocument(`${fragmentPath}/reeder/sources?${params}`, {headers: {"X-Requested-With": "XMLHttpRequest"}}, "source");
+                const response = await fetchDocument(withBasePath(`/reeder/sources?${params}`), {headers: {"X-Requested-With": "XMLHttpRequest"}}, "source");
                 if (!isCurrent()) return;
                 const html = await response.text();
                 if (!isCurrent()) return;
@@ -433,12 +445,13 @@
 
     async function submitPaneAction(form) {
         const action = new URL(form.action, location.href);
+        const actionPath = routePathForURL(action.href);
         const generation = navigationGeneration;
         const mutationURL = renderedURL;
         const mutationIsCurrent = () => generation === navigationGeneration && mutationURL === renderedURL;
-        const isFetchOriginal = action.pathname.startsWith("/entry/download/");
-        const isToggleStar = action.pathname.startsWith("/entry/star/");
-        const isShare = action.pathname.startsWith("/entry/share/");
+        const isFetchOriginal = actionPath.startsWith("/entry/download/");
+        const isToggleStar = actionPath.startsWith("/entry/star/");
+        const isShare = actionPath.startsWith("/entry/share/");
         try {
             if (!isFetchOriginal && !isShare) markRetainedListDirty();
             const body = formBody(form);
@@ -455,17 +468,17 @@
                 if (articleBody && data.content) articleBody.innerHTML = policy.createHTML(data.content);
                 return;
             }
-            if (action.pathname.includes("/entry/status")) updateStatusInPlace(form);
-            if (action.pathname.startsWith("/entry/star/")) {
+            if (actionPath === "/entry/status") updateStatusInPlace(form);
+            if (actionPath.startsWith("/entry/star/")) {
                 const data = await response.json();
                 if (!mutationIsCurrent()) return;
                 const starred = Boolean(data.starred);
                 const button = form.querySelector("button");
                 updateStarButton(button, starred);
-                applyEntryDelta(action.pathname.match(/\/entry\/star\/(\d+)/)?.[1], {starred});
+                applyEntryDelta(actionPath.match(/\/entry\/star\/(\d+)/)?.[1], {starred});
             }
-            if (action.pathname.startsWith("/entry/save/")) applyEntryDelta(action.pathname.match(/\/entry\/save\/(\d+)/)?.[1], {saved:true});
-            if (action.pathname.endsWith("mark-all-as-read")) {
+            if (actionPath.startsWith("/entry/save/")) applyEntryDelta(actionPath.match(/\/entry\/save\/(\d+)/)?.[1], {saved:true});
+            if (actionPath.endsWith("/mark-all-as-read")) {
                 markRetainedListDirty();
                 const target = form.querySelector('[name="redirect_url"]')?.value || currentURL();
                 await navigate(target, "replace");
@@ -553,9 +566,8 @@
         clearTimeout(toastTimer); toastTimer = setTimeout(() => hud.classList.remove("show"), 1300);
     }
 
-    const basePath = () => document.body.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
     async function postJSON(url, body) {
-        const endpoint = url.startsWith("/") ? basePath() + url : url;
+        const endpoint = withBasePath(url);
         const response = await fetch(endpoint, {method:"POST", credentials:"same-origin", headers:{"X-Csrf-Token":csrf(),"Content-Type":"application/json"}, body:JSON.stringify(body)});
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.headers.get("content-type")?.includes("json") ? response.json() : null;
@@ -663,7 +675,7 @@
 
     async function updateServerPreferences(payload) {
         const body=new URLSearchParams({csrf:csrf(),...payload});
-        const response=await fetch(basePath()+"/reeder/preferences",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded","X-Csrf-Token":csrf()},body});
+        const response=await fetch(withBasePath("/reeder/preferences"),{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded","X-Csrf-Token":csrf()},body});
         if(!response.ok)throw Error(`HTTP ${response.status}`);
         const saved=await response.json();
         settings.entryDirection=saved.entry_direction;
@@ -701,7 +713,7 @@
         sort.querySelector("select").addEventListener("change",e=>updateServerPreferences({entry_direction:e.target.value}).then(saved=>{e.target.value=saved.entry_direction;toast("Sort saved");},err=>toast(err.message)));
         const markView=toggleControl("Mark article as read on open","markReadOnView");markView.querySelector("input").addEventListener("change",e=>updateServerPreferences({mark_read_on_view:e.target.checked?"on":"off"}).then(saved=>{e.target.checked=Boolean(saved.mark_read_on_view);toast("Reading saved");},err=>toast(err.message)));
         const serverGroup=document.createElement("div");serverGroup.className="rc-group";serverGroup.append(sort,markView);sheet.append(serverGroup);
-        const more=document.createElement("a");more.href="/settings";more.className="rc-more";more.textContent="More…";sheet.append(more);
+        const more=document.createElement("a");more.href=withBasePath("/settings");more.className="rc-more";more.textContent="More…";sheet.append(more);
         sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));sheet.querySelector("select,input,a")?.focus();
     }
 
@@ -984,17 +996,16 @@
         const requestedURL = renderedURL;
         const isCurrent = () => generation === navigationGeneration && requestedURL === renderedURL;
         if (!scopeOnly) {
-            const base = document.body.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
-            fetch(base + "/feeds/refresh", {method:"POST", headers:{"X-Csrf-Token":csrf()}})
+            fetch(withBasePath("/feeds/refresh"), {method:"POST", headers:{"X-Csrf-Token":csrf()}})
                 .then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); if (isCurrent()) return navigate(location.href, "replace"); })
                 .then(() => { if (isCurrent()) toast("Up to date"); }, e => { if (isCurrent()) toast(e.message); });
             return;
         }
-        const current = document.querySelector(".rc-source-list .selected");
+        const state = sourceStateForURL(renderedURL);
         let url = "/feeds/refresh";
-        if (current?.href.includes("/feed/")) { const id=current.href.match(/\/feed\/(\d+)/)?.[1]; if(id) url=`/feed/${id}/refresh`; }
-        else if (current?.href.includes("/category/")) { const id=current.href.match(/\/category\/(\d+)/)?.[1]; if(id) url=`/category/${id}/refresh`; }
-        fetch(url,{method:"POST",headers:{"X-Csrf-Token":csrf()}}).then(r=>{if(!r.ok)throw Error(`HTTP ${r.status}`);if(isCurrent())return window.picofluxReederNavigate(location.href,"replace")}).then(()=>{if(isCurrent())toast("Up to date")},e=>{if(isCurrent())toast(e.message)});
+        if (state.scope.startsWith("feed:")) url=`/feed/${state.scope.slice(5)}/refresh`;
+        else if (state.scope.startsWith("category:")) url=`/category/${state.scope.slice(9)}/refresh`;
+        fetch(withBasePath(url),{method:"POST",headers:{"X-Csrf-Token":csrf()}}).then(r=>{if(!r.ok)throw Error(`HTTP ${r.status}`);if(isCurrent())return window.picofluxReederNavigate(location.href,"replace")}).then(()=>{if(isCurrent())toast("Up to date")},e=>{if(isCurrent())toast(e.message)});
     }
 
     function navigateNeighbour(direction) {
@@ -1082,11 +1093,11 @@
         case"a":requestMarkAll();break;case"g":case"d":readerToggle();break;
         case"i":case"o":case"Enter":openSelected();break;
         case"b":case"v":{const href=document.querySelector(".rc-doc [data-original-url]")?.dataset.originalUrl||document.querySelector(".rc-doc h1 a")?.href;if(href)window.open(href,"_blank","noopener");break;}
-        case"Escape":case".":case"ArrowLeft":if(article)clickSelector("[data-pane=article] .rc-top [data-nav=close]");else navigate("/sources");break;case"ArrowRight":window.history.forward();break;
+        case"Escape":case".":case"ArrowLeft":if(article)clickSelector("[data-pane=article] .rc-top [data-nav=close]");else navigate(withBasePath("/sources"));break;case"ArrowRight":window.history.forward();break;
         case" ":if(article){document.querySelector("[data-pane=article] .rc-scroll")?.scrollBy({top:(event.shiftKey?-1:1)*innerHeight*.85,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});}else handled=false;break;
         case"1":navigateFilter("starred");break;case"2":navigateFilter("unread");break;case"3":navigateFilter("all");break;
         case"n":moveSource(1);break;case"p":moveSource(-1);break;case"r":refreshCurrentList(false);break;case"R":refreshCurrentList(true);break;
-        case"u":navigate("/sources");break;case"/":document.querySelector(".rc-search-inline input")?.focus();break;case"+":navigate("/subscribe");break;case"?":openKeyboardOverlay();break;default:handled=false;}
+        case"u":navigate(withBasePath("/sources"));break;case"/":document.querySelector(".rc-search-inline input")?.focus();break;case"+":navigate(withBasePath("/subscribe"));break;case"?":openKeyboardOverlay();break;default:handled=false;}
         if(handled)event.preventDefault();
     });
 

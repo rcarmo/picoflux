@@ -57,6 +57,7 @@ SHA256SUM       := $(if $(shell command -v sha256sum 2>/dev/null),sha256sum,shas
 	test \
 	lint \
 	e2e \
+	e2e-reeder-basepath \
 	perf-reeder-go \
 	perf-reeder-browser \
 	lint-js \
@@ -187,6 +188,13 @@ debian-packages: clean
 
 e2e: e2e-deps lint-js
 	flock /work/.locks/heavy.lock bash e2e/run.sh
+
+e2e-reeder-basepath: e2e-deps lint-js
+	flock /work/.locks/heavy.lock env \
+		-u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
+		-u NO_PROXY -u no_proxy -u ALL_PROXY -u all_proxy \
+		GOMEMLIMIT=1200MiB GOMAXPROCS=2 GOFLAGS=-p=2 \
+		bash e2e/run-reeder-base-path.sh
 
 e2e-deps:
 	cd e2e && bun install --frozen-lockfile

@@ -33,6 +33,7 @@ func TestReederCanonicalListDestinations(t *testing.T) {
 		{"search all", "/search/entry/3?q=hello%20world", "", "", "3", "/search?q=hello+world", "article", "all"},
 		{"search unread", "/search/entry/3?q=hello%20world&unread=1", "", "", "3", "/search?q=hello+world&unread=1", "article", "unread"},
 		{"tag entry", "/tags/hello%20world/entry/3", "", "", "3", "/tags/hello%20world/entries/all", "article", "all"},
+		{"entries tag entry", "/tags/entries/entry/3", "", "", "3", "/tags/entries/entries/all", "article", "all"},
 		{"slash tag entry", "/tags/area%2Fbackend/entry/3", "", "", "3", "/tags/area%2Fbackend/entries/all", "article", "all"},
 		{"shared public entry", "/share/share-code", "", "", "", "/entries/all", "article", "all"},
 		{"sources landing", "/sources", "", "", "", "/unread", "sources", "unread"},
