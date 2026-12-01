@@ -60,6 +60,10 @@ func (h *handler) fetchContent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	readingTime := locale.NewPrinter(user.Language).Plural("entry.estimated_reading_time", entry.ReadingTime, entry.ReadingTime)
+	content := mediaproxy.RewriteDocumentWithRelativeProxyURL(entry.Content)
+	if user.Theme == "eink" {
+		content = mediaproxy.RewriteDocumentWithEInkImageProxyURL(entry.Content)
+	}
 
-	response.JSON(w, r, map[string]string{"content": mediaproxy.RewriteDocumentWithRelativeProxyURL(entry.Content), "reading_time": readingTime})
+	response.JSON(w, r, map[string]string{"content": content, "reading_time": readingTime})
 }

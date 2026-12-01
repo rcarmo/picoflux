@@ -6,6 +6,7 @@ package icon // import "miniflux.app/v2/internal/reader/icon"
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	"image/gif"
@@ -38,6 +39,18 @@ type iconFinder struct {
 	feedIconURL    string
 }
 
+func redactedURLList(values []string) string {
+	redacted := make([]string, 0, len(values))
+	for _, value := range values {
+		if strings.HasPrefix(value, "data:") {
+			redacted = append(redacted, "data:<redacted>")
+		} else {
+			redacted = append(redacted, urllib.RedactedURL(value))
+		}
+	}
+	return strings.Join(redacted, ",")
+}
+
 func newIconFinder(requestBuilder *fetcher.RequestBuilder, websiteURL, feedIconURL string) *iconFinder {
 	return &iconFinder{
 		requestBuilder: requestBuilder,
@@ -48,15 +61,15 @@ func newIconFinder(requestBuilder *fetcher.RequestBuilder, websiteURL, feedIconU
 
 func (f *iconFinder) findIcon() (*model.Icon, error) {
 	slog.Debug("Begin icon discovery process",
-		slog.String("website_url", f.websiteURL),
-		slog.String("feed_icon_url", f.feedIconURL),
+		slog.String("website_url", urllib.RedactedURL(f.websiteURL)),
+		slog.String("feed_icon_url", urllib.RedactedURL(f.feedIconURL)),
 	)
 
 	if f.feedIconURL != "" {
 		if icon, err := f.downloadIcon(f.feedIconURL); err != nil {
 			slog.Debug("Unable to fetch the feed's icon",
-				slog.String("website_url", f.websiteURL),
-				slog.String("feed_icon_url", f.feedIconURL),
+				slog.String("website_url", urllib.RedactedURL(f.websiteURL)),
+				slog.String("feed_icon_url", urllib.RedactedURL(f.feedIconURL)),
 				slog.Any("error", err),
 			)
 		} else if icon != nil {
@@ -73,7 +86,7 @@ func (f *iconFinder) findIcon() (*model.Icon, error) {
 	for _, documentURL := range urls {
 		if icon, err := f.fetchIconsFromHTMLDocument(documentURL); err != nil {
 			slog.Debug("Unable to fetch icons from HTML document",
-				slog.String("document_url", documentURL),
+				slog.String("document_url", urllib.RedactedURL(documentURL)),
 				slog.Any("error", err),
 			)
 		} else if icon != nil {
@@ -86,7 +99,7 @@ func (f *iconFinder) findIcon() (*model.Icon, error) {
 
 func (f *iconFinder) fetchDefaultIcon() (*model.Icon, error) {
 	slog.Debug("Fetching default icon",
-		slog.String("website_url", f.websiteURL),
+		slog.String("website_url", urllib.RedactedURL(f.websiteURL)),
 	)
 
 	iconURL, err := urllib.JoinBaseURLAndPath(urllib.RootURL(f.websiteURL), "favicon.ico")
@@ -104,7 +117,7 @@ func (f *iconFinder) fetchDefaultIcon() (*model.Icon, error) {
 
 func (f *iconFinder) fetchIconsFromHTMLDocument(documentURL string) (*model.Icon, error) {
 	slog.Debug("Searching icons from HTML document",
-		slog.String("document_url", documentURL),
+		slog.String("document_url", urllib.RedactedURL(documentURL)),
 	)
 
 	responseHandler := fetcher.NewResponseHandler(f.requestBuilder.ExecuteRequest(documentURL))
@@ -124,28 +137,28 @@ func (f *iconFinder) fetchIconsFromHTMLDocument(documentURL string) (*model.Icon
 	}
 
 	slog.Debug("Searched icon from HTML document",
-		slog.String("document_url", documentURL),
-		slog.String("icon_urls", strings.Join(iconURLs, ",")),
+		slog.String("document_url", urllib.RedactedURL(documentURL)),
+		slog.String("icon_urls", redactedURLList(iconURLs)),
 	)
 
 	for _, iconURL := range iconURLs {
 		if strings.HasPrefix(iconURL, "data:") {
 			slog.Debug("Found icon with data URL",
-				slog.String("document_url", documentURL),
+				slog.String("document_url", urllib.RedactedURL(documentURL)),
 			)
 			return parseImageDataURL(iconURL)
 		}
 
 		if icon, err := f.downloadIcon(iconURL); err != nil {
 			slog.Debug("Unable to download icon from HTML document",
-				slog.String("document_url", documentURL),
-				slog.String("icon_url", iconURL),
+				slog.String("document_url", urllib.RedactedURL(documentURL)),
+				slog.String("icon_url", urllib.RedactedURL(iconURL)),
 				slog.Any("error", err),
 			)
 		} else if icon != nil {
 			slog.Debug("Downloaded icon from HTML document",
-				slog.String("document_url", documentURL),
-				slog.String("icon_url", iconURL),
+				slog.String("document_url", urllib.RedactedURL(documentURL)),
+				slog.String("icon_url", urllib.RedactedURL(iconURL)),
 			)
 			return icon, nil
 		}
@@ -156,8 +169,8 @@ func (f *iconFinder) fetchIconsFromHTMLDocument(documentURL string) (*model.Icon
 
 func (f *iconFinder) downloadIcon(iconURL string) (*model.Icon, error) {
 	slog.Debug("Downloading icon",
-		slog.String("website_url", f.websiteURL),
-		slog.String("icon_url", iconURL),
+		slog.String("website_url", urllib.RedactedURL(f.websiteURL)),
+		slog.String("icon_url", urllib.RedactedURL(iconURL)),
 	)
 
 	responseHandler := fetcher.NewResponseHandler(f.requestBuilder.ExecuteRequest(iconURL))
@@ -297,13 +310,13 @@ func findIconURLsFromHTMLDocument(documentURL string, body io.Reader, contentTyp
 		}
 
 		if absoluteIconURL, err := urllib.ResolveToAbsoluteURL(documentURL, href); err != nil {
-			slog.Warn("Unable to convert icon URL to absolute URL", slog.Any("error", err), slog.String("icon_href", href))
+			slog.Warn("Unable to convert icon URL to absolute URL", slog.Any("error", err), slog.String("icon_href", urllib.RedactedURL(href)))
 		} else {
 			iconURLs = append(iconURLs, absoluteIconURL)
 			slog.Debug("Found icon URL in HTML document",
 				slog.String("query", query),
-				slog.String("icon_href", href),
-				slog.String("absolute_icon_url", absoluteIconURL),
+				slog.String("icon_href", urllib.RedactedURL(href)),
+				slog.String("absolute_icon_url", urllib.RedactedURL(absoluteIconURL)),
 			)
 		}
 	}
@@ -323,7 +336,7 @@ func parseImageDataURL(value string) (*model.Icon, error) {
 
 	matches := re.FindStringSubmatch(value)
 	if matches == nil {
-		return nil, fmt.Errorf(`icon: invalid data URL %q`, value)
+		return nil, errors.New("icon: invalid data URL")
 	}
 
 	mediaType := matches[re.SubexpIndex("mediatype")]
@@ -336,12 +349,12 @@ func parseImageDataURL(value string) (*model.Icon, error) {
 		var err error
 		blob, err = base64.StdEncoding.DecodeString(data)
 		if err != nil {
-			return nil, fmt.Errorf(`icon: invalid data %q (%v)`, value, err)
+			return nil, fmt.Errorf("icon: invalid data URL encoding: %w", err)
 		}
 	case "":
 		decodedData, err := url.QueryUnescape(data)
 		if err != nil {
-			return nil, fmt.Errorf(`icon: unable to decode data URL %q`, value)
+			return nil, fmt.Errorf("icon: unable to decode data URL: %w", err)
 		}
 		blob = []byte(decodedData)
 	case "utf8":

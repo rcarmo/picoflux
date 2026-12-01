@@ -16,6 +16,8 @@ import (
 )
 
 func (h *handler) createAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
+	// The response contains the only retrievable copy of the raw API token.
+	w.Header().Set("Cache-Control", "private, no-store")
 	userID := request.UserID(r)
 
 	var apiKeyCreationRequest model.APIKeyCreationRequest
@@ -30,6 +32,10 @@ func (h *handler) createAPIKeyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	apiKey, err := h.store.CreateAPIKey(userID, apiKeyCreationRequest.Description)
+	if errors.Is(err, storage.ErrAPIKeyAlreadyExists) {
+		response.JSONBadRequest(w, r, err)
+		return
+	}
 	if err != nil {
 		response.JSONServerError(w, r, err)
 		return

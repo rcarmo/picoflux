@@ -35,6 +35,7 @@ import (
 	"miniflux.app/v2/internal/integration/wallabag"
 	"miniflux.app/v2/internal/integration/webhook"
 	"miniflux.app/v2/internal/model"
+	"miniflux.app/v2/internal/urllib"
 )
 
 // SendEntry sends the entry to third-party providers when the user click on "Save".
@@ -43,7 +44,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Betula",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := betula.NewClient(userIntegrations.BetulaURL, userIntegrations.BetulaToken)
@@ -57,7 +58,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Betula",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -67,7 +68,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Pinboard",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := pinboard.NewClient(userIntegrations.PinboardToken)
@@ -82,7 +83,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Pinboard",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -92,7 +93,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Instapaper",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := instapaper.NewClient(userIntegrations.InstapaperUsername, userIntegrations.InstapaperPassword)
@@ -100,7 +101,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Instapaper",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -111,7 +112,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.String("user_tags", userIntegrations.WallabagTags),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := wallabag.NewClient(
@@ -129,7 +130,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.String("user_tags", userIntegrations.WallabagTags),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -139,7 +140,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Notion",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := notion.NewClient(
@@ -150,7 +151,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Notion",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -160,7 +161,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to NunuxKeeper",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := nunuxkeeper.NewClient(
@@ -172,7 +173,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to NunuxKeeper",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -182,7 +183,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Espial",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := espial.NewClient(
@@ -194,7 +195,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Espial",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -204,7 +205,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to LinkAce",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := linkace.NewClient(
@@ -218,7 +219,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to LinkAce",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -228,7 +229,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Linkding",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := linkding.NewClient(
@@ -241,7 +242,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Linkding",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -251,7 +252,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to LinkTaco",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := linktaco.NewClient(
@@ -264,7 +265,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to LinkTaco",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -274,7 +275,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		attrs := []any{
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		}
 
 		if userIntegrations.LinkwardenCollectionID != nil {
@@ -298,7 +299,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Readeck",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := readeck.NewClient(
@@ -311,7 +312,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Readeck",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -321,7 +322,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Readwise",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := readwise.NewClient(
@@ -332,7 +333,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Readwise",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -342,7 +343,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Cubox",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := cubox.NewClient(userIntegrations.CuboxAPILink)
@@ -351,7 +352,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Cubox",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -361,7 +362,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Shiori",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := shiori.NewClient(
@@ -374,7 +375,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Shiori",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -384,7 +385,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Shaarli",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := shaarli.NewClient(
@@ -396,7 +397,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Shaarli",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -406,14 +407,14 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to archive.org",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		if err := archiveorg.NewClient().SendURL(entry.URL); err != nil {
 			slog.Error("Unable to send entry to Archive.org",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -430,7 +431,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Webhook",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		webhookClient := webhook.NewClient(webhookURL, userIntegrations.WebhookSecret)
@@ -438,7 +439,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Webhook",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -448,7 +449,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Omnivore",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := omnivore.NewClient(userIntegrations.OmnivoreAPIKey, userIntegrations.OmnivoreURL)
@@ -456,7 +457,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Omnivore",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -467,7 +468,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.String("user_tags", userIntegrations.KarakeepTags),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := karakeep.NewClient(
@@ -480,7 +481,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.String("user_tags", userIntegrations.KarakeepTags),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -490,7 +491,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 		slog.Debug("Sending entry to Raindrop",
 			slog.Int64("user_id", userIntegrations.UserID),
 			slog.Int64("entry_id", entry.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		client := raindrop.NewClient(userIntegrations.RaindropToken, userIntegrations.RaindropCollectionID, userIntegrations.RaindropTags)
@@ -498,7 +499,7 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			slog.Error("Unable to send entry to Raindrop",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.Any("error", err),
 			)
 		}
@@ -664,7 +665,7 @@ func PushEntries(feed *model.Feed, entries model.Entries, userIntegrations *mode
 			slog.Debug("Sending a new entry to Telegram",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 			)
 
 			if err := telegrambot.PushEntry(
@@ -680,7 +681,7 @@ func PushEntries(feed *model.Feed, entries model.Entries, userIntegrations *mode
 				slog.Error("Unable to send entry to Telegram",
 					slog.Int64("user_id", userIntegrations.UserID),
 					slog.Int64("entry_id", entry.ID),
-					slog.String("entry_url", entry.URL),
+					slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 					slog.Any("error", err),
 				)
 			}
@@ -699,14 +700,14 @@ func PushEntries(feed *model.Feed, entries model.Entries, userIntegrations *mode
 			slog.Debug("Sending a new entry to Readeck",
 				slog.Int64("user_id", userIntegrations.UserID),
 				slog.Int64("entry_id", entry.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 			)
 
 			if err := client.CreateBookmark(entry.URL, entry.Title, entry.Content); err != nil {
 				slog.Error("Unable to send entry to Readeck",
 					slog.Int64("user_id", userIntegrations.UserID),
 					slog.Int64("entry_id", entry.ID),
-					slog.String("entry_url", entry.URL),
+					slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 					slog.Any("error", err),
 				)
 			}

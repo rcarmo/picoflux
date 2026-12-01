@@ -191,6 +191,29 @@ func TestRootURL(t *testing.T) {
 	}
 }
 
+func TestIsSameOrigin(t *testing.T) {
+	tests := []struct {
+		name  string
+		left  string
+		right string
+		want  bool
+	}{
+		{"same", "https://example.org/a", "https://EXAMPLE.org/b?x=1", true},
+		{"default ports", "https://example.org/a", "https://example.org:443/b", true},
+		{"different port", "https://example.org/a", "https://example.org:8443/b", false},
+		{"different scheme", "https://example.org/a", "http://example.org/a", false},
+		{"different host", "https://example.org/a", "https://static.example.org/a", false},
+		{"invalid", "not a URL", "https://example.org/a", false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := IsSameOrigin(test.left, test.right); got != test.want {
+				t.Fatalf("IsSameOrigin(%q, %q) = %v, want %v", test.left, test.right, got, test.want)
+			}
+		})
+	}
+}
+
 func TestIsHTTPS(t *testing.T) {
 	scenarios := map[string]bool{
 		"https://example.org/": true,
@@ -273,12 +296,14 @@ func TestRedactedURL(t *testing.T) {
 		rawURL string
 		want   string
 	}{
-		{"password", "https://user:secret@example.org/api/bookmarks", "https://user:xxxxx@example.org/api/bookmarks"},
-		{"password and port", "http://user:secret@127.0.0.1:8080/oauth/v2/token", "http://user:xxxxx@127.0.0.1:8080/oauth/v2/token"},
-		{"username only", "https://user@example.org/api", "https://user@example.org/api"},
+		{"password", "https://user:secret@example.org/api/bookmarks", "https://example.org/api/bookmarks"},
+		{"password and port", "http://user:secret@127.0.0.1:8080/oauth/v2/token", "http://127.0.0.1:8080/oauth/v2/token"},
+		{"username only", "https://user@example.org/api", "https://example.org/api"},
 		{"no userinfo", "https://example.org/api?page=1", "https://example.org/api?page=1"},
 		{"token", "https://bridge.example.org/?action=display&token=secret", "https://bridge.example.org/?action=display&token=xxxxx"},
-		{"password and token", "https://user:secret@bridge.example.org/?token=secret", "https://user:xxxxx@bridge.example.org/?token=xxxxx"},
+		{"password and token", "https://user:secret@bridge.example.org/?token=secret", "https://bridge.example.org/?token=xxxxx"},
+		{"case insensitive query and fragment", "https://example.org/feed?API-Key=secret&Access_Token=other#private", "https://example.org/feed?API-Key=xxxxx&Access_Token=xxxxx"},
+		{"generic key", "https://example.org/feed?key=secret", "https://example.org/feed?key=xxxxx"},
 		{"unparsable", "https://user:secret@example.org/" + string(rune(0x7f)), "xxxxx"},
 	}
 	for _, tt := range tests {
@@ -299,7 +324,7 @@ func TestRedactURLInError(t *testing.T) {
 		{
 			name: "password and token",
 			err:  &url.Error{Op: "Get", URL: "https://user:secret@bridge.example.org/?action=display&token=secret", Err: io.ErrUnexpectedEOF},
-			want: `Get "https://user:xxxxx@bridge.example.org/?action=display&token=xxxxx": unexpected EOF`,
+			want: `Get "https://bridge.example.org/?action=display&token=xxxxx": unexpected EOF`,
 		},
 		{
 			name: "unparsable URL",
@@ -375,12 +400,22 @@ func TestIsNonPublicIP(t *testing.T) {
 	}{
 		{"nil", "", true},
 		{"private IPv4", "192.168.1.10", true},
-		{"shared address space IPv4", "100.64.0.1", true},
+		{"shared address space IPv4 lower boundary", "100.64.0.0", true},
+		{"shared address space IPv4 upper boundary", "100.127.255.255", true},
+		{"shared address space IPv4 outside", "100.128.0.0", false},
 		{"loopback IPv4", "127.0.0.1", true},
 		{"link-local IPv4", "169.254.42.1", true},
+		{"current network IPv4", "0.1.2.3", true},
+		{"protocol assignment IPv4", "192.0.0.9", true},
+		{"documentation IPv4", "192.0.2.1", true},
+		{"benchmark IPv4", "198.18.0.1", true},
+		{"reserved IPv4", "240.0.0.1", true},
 		{"multicast IPv4", "224.0.0.1", true},
 		{"unspecified IPv6", "::", true},
 		{"loopback IPv6", "::1", true},
+		{"discard IPv6", "100::1", true},
+		{"documentation IPv6", "2001:db8::1", true},
+		{"mapped private IPv4", "::ffff:192.168.1.1", true},
 		{"multicast IPv6", "ff02::1", true},
 		{"public IPv4", "93.184.216.34", false},
 		{"public IPv6", "2001:4860:4860::8888", false},

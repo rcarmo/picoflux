@@ -44,6 +44,8 @@
     data-add-subscription-url="{{ routePath "/subscribe" }}"
     data-entries-status-url="{{ routePath "/entry/status" }}"
     data-refresh-all-feeds-url="{{ routePath "/feeds/refresh" }}"
+    data-request-error="{{ t "alert.feed_error" }}"
+    data-login-url="{{ routePath "/login" }}"
     {{ if .webAuthnEnabled }}
     data-webauthn-register-begin-url="{{ routePath "/webauthn/register/begin" }}"
     data-webauthn-register-finish-url="{{ routePath "/webauthn/register/finish" }}"

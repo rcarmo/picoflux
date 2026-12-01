@@ -52,6 +52,7 @@ func newRouter(store *storage.Storage, pool *worker.Pool) http.Handler {
 			w.Write([]byte(config.Opts.MaintenanceMessage()))
 		})
 	}
+	appHandler = limitRequestBodies(appHandler)
 	appHandler = middleware(appHandler)
 
 	// Root router: health probes at root, app routes under base path.

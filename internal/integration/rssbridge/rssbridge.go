@@ -77,7 +77,7 @@ func DetectBridges(rssBridgeURL, rssBridgeToken, websiteURL string) ([]*Bridge, 
 	for _, bridge := range bridgeResponse {
 		slog.Debug("Found RSS bridge",
 			slog.String("name", bridge.BridgeMeta.Name),
-			slog.String("url", bridge.URL),
+			slog.String("url", urllib.RedactedURL(bridge.URL)),
 		)
 
 		if strings.HasPrefix(bridge.URL, "./") {
@@ -85,7 +85,7 @@ func DetectBridges(rssBridgeURL, rssBridgeToken, websiteURL string) ([]*Bridge, 
 
 			slog.Debug("Rewrote relative RSS bridge URL",
 				slog.String("name", bridge.BridgeMeta.Name),
-				slog.String("url", bridge.URL),
+				slog.String("url", urllib.RedactedURL(bridge.URL)),
 			)
 		}
 

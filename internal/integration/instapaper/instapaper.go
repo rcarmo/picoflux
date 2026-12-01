@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"miniflux.app/v2/internal/http/client"
+	"miniflux.app/v2/internal/urllib"
 	"miniflux.app/v2/internal/version"
 )
 
@@ -46,12 +47,12 @@ func (c *Client) AddURL(entryURL, entryTitle string) error {
 	httpClient := client.NewClientWithOptions(client.Options{Timeout: defaultClientTimeout})
 	response, err := httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("instapaper: unable to send request: %v", err)
+		return fmt.Errorf("instapaper: unable to send request: %v", urllib.RedactSecretURLInError(err))
 	}
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusCreated {
-		return fmt.Errorf("instapaper: unable to add URL: url=%s status=%d", apiEndpoint, response.StatusCode)
+		return fmt.Errorf("instapaper: unable to add URL: url=%s status=%d", urllib.RootURL(apiEndpoint), response.StatusCode)
 	}
 
 	return nil

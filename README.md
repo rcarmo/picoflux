@@ -88,13 +88,22 @@ Releases & CI
 Release automation lives in `.github/workflows/` and is triggered **only by
 `vX.X.X` version tags** (e.g. `v2.3.0`):
 
-- **`release.yml`** cross-compiles static binaries for `linux/amd64`,
-  `linux/arm64`, `darwin/amd64`, and `darwin/arm64`, attaches them (with
-  SHA-256 checksums) to the GitHub release.
-- **`docker.yml`** builds and publishes multi-arch container images to the
-  GitHub Container Registry at `ghcr.io/rcarmo/picoflux`:
-    - **Alpine:** `amd64, 386, arm/v6, arm/v7, arm64, riscv64, ppc64le, s390x`
-    - **Distroless** (`-distroless` tag): `amd64, arm/v7, arm64, ppc64le, riscv64, s390x`
+- **`release.yml`** builds `linux-amd64`, `linux-arm64`, `darwin-amd64`, and
+  `darwin-arm64` with the corresponding native Makefile targets, then attaches
+  each binary and its SHA-256 checksum to the GitHub release.
+- **`docker.yml`** builds each architecture separately and validates the full
+  digest matrix before publishing multi-arch images to the GitHub Container
+  Registry at `ghcr.io/rcarmo/picoflux`:
+    - **Alpine:** `amd64, arm/v6, arm/v7, arm64, riscv64`
+    - **Distroless** (`-distroless` tag): `amd64, arm/v7, arm64, riscv64`
+- **`tests.yml`** profiles every test package and retains its binary, log, CPU
+  profile, heap profile, and cumulative reports even when a job fails. The
+  integration target starts isolated local API and feed fixtures on per-run
+  ports and databases, with bounded readiness and graceful cleanup.
+
+For local image builds, the `docker-image`, `docker-image-distroless`, and
+`docker-images` Make targets pass the selected tag (or `dev` for an untagged
+checkout) into the Docker build.
 
 Features
 --------
@@ -134,6 +143,20 @@ These are inherited from Miniflux.
 - Allows configuration of a custom user agent.
 - Supports adding custom cookies for specific use cases.
 - Enables the use of proxies for enhanced privacy or bypassing restrictions.
+
+Proxy safety and compatibility:
+
+- Per-feed proxy URLs are accepted only when `FETCHER_ALLOW_PRIVATE_NETWORKS=1`.
+  This explicit operator opt-in is required because a proxy can resolve and
+  route the destination itself, outside Picoflux's DNS policy checks.
+- With the default public-network policy, use the operator-configured
+  application proxy (`HTTP_CLIENT_PROXY`) or environment proxies instead.
+  Private-network exemptions are limited to the proxy selected for the current
+  request hop.
+- Disabling private-network egress continues to allow ordinary public feed and
+  integration requests. Existing configurations that combine private-network
+  blocking with per-feed proxies must move that proxy setting to the operator
+  level or explicitly enable private-network fetching.
 
 ### Content Manipulation
 

@@ -113,7 +113,7 @@ jobs:
       - name: Upload digest
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: digest-${{ matrix.variant }}-${{ matrix.tag_suffix }}
+          name: digest-${{ matrix.tag_suffix }}-${{ github.run_attempt }}
           path: /tmp/digests/*
           if-no-files-found: error
           retention-days: 1
@@ -132,7 +132,74 @@ jobs:
         with:
           pattern: digest-${{ matrix.variant }}-*
           path: /tmp/digests
-          merge-multiple: true
+
+      - name: Validate complete digest matrix
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          case "${VARIANT}" in
+            alpine)
+              expected=(amd64 arm64 armv6 armv7 riscv64)
+              ;;
+            distroless)
+              expected=(amd64 arm64 armv7 riscv64)
+              ;;
+            *)
+              echo "Unknown image variant: ${VARIANT}" >&2
+              exit 1
+              ;;
+          esac
+
+          declare -A digests=()
+          valid_artifacts=()
+          for suffix in "${expected[@]}"; do
+            mapfile -t directories < <(
+              find /tmp/digests -mindepth 1 -maxdepth 1 -type d \
+                -name "digest-${VARIANT}-${suffix}-*" -printf '%f\n' | sort -V
+            )
+            [[ ${#directories[@]} -gt 0 ]] || {
+              echo "Missing digest artifact for ${VARIANT}-${suffix}" >&2
+              exit 1
+            }
+            for artifact_name in "${directories[@]}"; do
+              [[ "${artifact_name}" =~ ^digest-${VARIANT}-${suffix}-[0-9]+$ ]] || {
+                echo "Malformed digest artifact name: ${artifact_name}" >&2
+                exit 1
+              }
+              valid_artifacts+=("${artifact_name}")
+            done
+            directory="/tmp/digests/${directories[-1]}"
+            mapfile -t files < <(find "${directory}" -mindepth 1 -maxdepth 1 -type f -print)
+            [[ ${#files[@]} -eq 1 ]] || {
+              echo "Expected one digest in ${directory}, found ${#files[@]}" >&2
+              exit 1
+            }
+            digest="$(basename "${files[0]}")"
+            [[ "${digest}" =~ ^[0-9a-f]{64}$ ]] || {
+              echo "Invalid digest name in ${directory}: ${digest}" >&2
+              exit 1
+            }
+            [[ -z "${digests[${digest}]+x}" ]] || {
+              echo "Duplicate digest ${digest} for ${VARIANT}-${suffix} and ${digests[${digest}]}" >&2
+              exit 1
+            }
+            digests["${digest}"]="${suffix}"
+          done
+
+          mapfile -t all_artifacts < <(find /tmp/digests -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
+          mapfile -t valid_sorted < <(printf '%s\n' "${valid_artifacts[@]}" | sort)
+          if [[ "${all_artifacts[*]}" != "${valid_sorted[*]}" ]]; then
+            echo "Unexpected digest artifacts: ${all_artifacts[*]}" >&2
+            exit 1
+          fi
+
+          rm -rf /tmp/selected-digests
+          mkdir -p /tmp/selected-digests
+          for digest in "${!digests[@]}"; do
+            touch "/tmp/selected-digests/${digest}"
+          done
+          echo "Validated ${#expected[@]} unique ${VARIANT} architecture digests"
 
       - name: Generate Docker tags
         id: docker_tags
@@ -172,12 +239,37 @@ jobs:
           sources=()
           while IFS= read -r digest_file; do
             sources+=("${REGISTRY}/${IMAGE_NAME}@sha256:$(basename "${digest_file}")")
-          done < <(find /tmp/digests -type f | sort)
+          done < <(find /tmp/selected-digests -mindepth 1 -maxdepth 1 -type f | sort)
 
-          if [[ ${#sources[@]} -eq 0 ]]; then
-            echo "No architecture digests were downloaded" >&2
+          if [[ ${#sources[@]} -eq 0 || ${#tags[@]} -eq 0 ]]; then
+            echo "Missing validated digests or generated tags" >&2
             exit 1
           fi
 
+          case "${{ matrix.variant }}" in
+            alpine)
+              printf '%s\n' linux/amd64 linux/arm/v6 linux/arm/v7 linux/arm64 linux/riscv64 | sort > /tmp/expected-platforms
+              ;;
+            distroless)
+              printf '%s\n' linux/amd64 linux/arm/v7 linux/arm64 linux/riscv64 | sort > /tmp/expected-platforms
+              ;;
+          esac
+          docker buildx imagetools create --dry-run "${sources[@]}" > /tmp/staging-index.json
+          jq -r '.manifests[] | [.platform.os, .platform.architecture, .platform.variant] | map(select(. != null and . != "")) | join("/")' \
+            /tmp/staging-index.json | sort > /tmp/staging-platforms
+          diff -u /tmp/expected-platforms /tmp/staging-platforms || {
+            echo "Staging manifest platform matrix does not match the configured matrix" >&2
+            exit 1
+          }
+
           docker buildx imagetools create "${tag_args[@]}" "${sources[@]}"
-          docker buildx imagetools inspect "${tags[0]}"
+          for tag in "${tags[@]}"; do
+            docker buildx imagetools inspect "${tag}" --raw \
+              | jq -r '.manifests[] | [.platform.os, .platform.architecture, .platform.variant] | map(select(. != null and . != "")) | join("/")' \
+              | sort > /tmp/actual-platforms
+            diff -u /tmp/expected-platforms /tmp/actual-platforms || {
+              echo "Published manifest ${tag} does not match the validated staging matrix" >&2
+              exit 1
+            }
+            docker buildx imagetools inspect "${tag}"
+          done

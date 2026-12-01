@@ -16,7 +16,7 @@ func TestJobListFeedURLsRedactsCredentials(t *testing.T) {
 
 	expected := []string{
 		"https://example.org/feed.xml",
-		"https://user:xxxxx@example.org/?action=display&token=xxxxx",
+		"https://example.org/?action=display&token=xxxxx",
 	}
 	if got := jobs.FeedURLs(); !slices.Equal(got, expected) {
 		t.Errorf("Expected %q, got %q", expected, got)

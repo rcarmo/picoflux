@@ -4,11 +4,14 @@
 package ui // import "miniflux.app/v2/internal/ui"
 
 import (
+	"errors"
 	"net/http"
 
 	"miniflux.app/v2/internal/http/request"
 	"miniflux.app/v2/internal/http/response"
+	"miniflux.app/v2/internal/locale"
 	"miniflux.app/v2/internal/model"
+	"miniflux.app/v2/internal/storage"
 	"miniflux.app/v2/internal/ui/form"
 	"miniflux.app/v2/internal/ui/view"
 	"miniflux.app/v2/internal/validator"
@@ -57,6 +60,11 @@ func (h *handler) updateCategory(w http.ResponseWriter, r *http.Request) {
 
 	categoryRequest.Patch(category)
 	if err := h.store.UpdateCategory(category); err != nil {
+		if errors.Is(err, storage.ErrCategoryAlreadyExists) {
+			view.Set("errorMessage", locale.NewLocalizedError("error.category_already_exists").Translate(user.Language))
+			response.HTML(w, r, view.Render("edit_category"))
+			return
+		}
 		response.HTMLServerError(w, r, err)
 		return
 	}

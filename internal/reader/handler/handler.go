@@ -5,6 +5,9 @@ package handler // import "miniflux.app/v2/internal/reader/handler"
 
 import (
 	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"time"
@@ -28,13 +31,69 @@ var (
 	ErrDuplicatedFeed   = errors.New("fetcher: duplicated feed")
 )
 
-func getTranslatedLocalizedError(store *storage.Storage, userID int64, originalFeed *model.Feed, localizedError *locale.LocalizedErrorWrapper) *locale.LocalizedErrorWrapper {
-	user, storeErr := store.UserByID(userID)
+const (
+	minimumFeedRefreshLease   = 5 * time.Minute
+	feedRefreshReleaseTimeout = 2 * time.Second
+)
+
+func feedRefreshLease() time.Duration {
+	return max(minimumFeedRefreshLease, config.Opts.HTTPClientTimeout()+time.Minute)
+}
+
+func newFeedRefreshClaimToken() (string, error) {
+	var token [16]byte
+	if _, err := rand.Read(token[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(token[:]), nil
+}
+
+func feedRefreshContext(parent context.Context, store *storage.Storage, userID, feedID int64, token string, lease time.Duration) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		interval := lease / 3
+		if interval <= 0 {
+			interval = time.Minute
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := store.RenewFeedRefreshContext(ctx, userID, feedID, token, lease); err != nil {
+					slog.Warn("Feed refresh lease could not be renewed; cancelling stale owner",
+						slog.Int64("user_id", userID),
+						slog.Int64("feed_id", feedID),
+						slog.Any("error", err),
+					)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return ctx, func() {
+		cancel()
+		<-done
+	}
+}
+
+func getTranslatedLocalizedError(ctx context.Context, store *storage.Storage, userID int64, originalFeed *model.Feed, localizedError *locale.LocalizedErrorWrapper, claimToken string) *locale.LocalizedErrorWrapper {
+	user, storeErr := store.UserByIDContext(ctx, userID)
 	if storeErr != nil {
-		return locale.NewLocalizedErrorWrapper(storeErr, "error.database_error", storeErr)
+		return locale.NewLocalizedErrorWrapper(errors.Join(localizedError.Error(), storeErr), "error.database_error", storeErr)
+	}
+	if user == nil {
+		return locale.NewLocalizedErrorWrapper(errors.Join(localizedError.Error(), ErrFeedNotFound), "error.feed_not_found")
 	}
 	originalFeed.WithTranslatedErrorMessage(localizedError.Translate(user.Language))
-	store.UpdateFeedError(originalFeed)
+	if persistErr := store.UpdateFeedErrorWithClaimContext(ctx, originalFeed, claimToken, feedRefreshLease()); persistErr != nil {
+		return locale.NewLocalizedErrorWrapper(errors.Join(localizedError.Error(), persistErr), "error.database_error", persistErr)
+	}
 	return localizedError
 }
 
@@ -42,7 +101,7 @@ func CreateFeedFromSubscriptionDiscovery(store *storage.Storage, userID int64, f
 	slog.Debug("Begin feed creation process from subscription discovery",
 		slog.Int64("user_id", userID),
 		slog.String("feed_url", urllib.RedactedURL(feedCreationRequest.FeedURL)),
-		slog.String("proxy_url", feedCreationRequest.ProxyURL),
+		slog.String("proxy_url", urllib.RedactedURL(feedCreationRequest.ProxyURL)),
 	)
 
 	categoryExists, storeErr := store.CategoryIDExists(userID, feedCreationRequest.CategoryID)
@@ -110,7 +169,7 @@ func CreateFeed(store *storage.Storage, userID int64, feedCreationRequest *model
 	slog.Debug("Begin feed creation process",
 		slog.Int64("user_id", userID),
 		slog.String("feed_url", urllib.RedactedURL(feedCreationRequest.FeedURL)),
-		slog.String("proxy_url", feedCreationRequest.ProxyURL),
+		slog.String("proxy_url", urllib.RedactedURL(feedCreationRequest.ProxyURL)),
 	)
 
 	categoryExists, storeErr := store.CategoryIDExists(userID, feedCreationRequest.CategoryID)
@@ -123,6 +182,7 @@ func CreateFeed(store *storage.Storage, userID int64, feedCreationRequest *model
 
 	requestBuilder := fetcher.NewRequestBuilder().
 		WithUsernameAndPassword(feedCreationRequest.Username, feedCreationRequest.Password).
+		WithCredentialOrigin(feedCreationRequest.FeedURL).
 		WithUserAgent(feedCreationRequest.UserAgent, config.Opts.HTTPClientUserAgent()).
 		WithCookie(feedCreationRequest.Cookie).
 		WithTimeout(config.Opts.HTTPClientTimeout()).
@@ -147,7 +207,7 @@ func CreateFeed(store *storage.Storage, userID int64, feedCreationRequest *model
 		return nil, localizedError
 	}
 
-	if store.FeedURLExists(userID, responseHandler.EffectiveURL()) {
+	if store.FeedURLExists(userID, responseHandler.EffectiveURL()) || store.FeedURLExists(userID, feedCreationRequest.FeedURL) {
 		return nil, locale.NewLocalizedErrorWrapper(ErrDuplicatedFeed, "error.duplicated_feed")
 	}
 
@@ -179,7 +239,13 @@ func CreateFeed(store *storage.Storage, userID int64, feedCreationRequest *model
 	subscription.NoMediaPlayer = feedCreationRequest.NoMediaPlayer
 	subscription.EtagHeader = responseHandler.ETag()
 	subscription.LastModifiedHeader = responseHandler.LastModified()
-	subscription.FeedURL = responseHandler.EffectiveURL()
+	storedFeedURL := responseHandler.EffectiveURL()
+	if feedCreationRequest.Username != "" || feedCreationRequest.Password != "" || feedCreationRequest.Cookie != "" {
+		// Keep the URL for which the user explicitly supplied credentials. A
+		// redirect response must not broaden or silently rebind that secret.
+		storedFeedURL = feedCreationRequest.FeedURL
+	}
+	subscription.FeedURL = storedFeedURL
 	subscription.ProxyURL = feedCreationRequest.ProxyURL
 	subscription.WithCategoryID(feedCreationRequest.CategoryID)
 	subscription.CheckedNow()
@@ -201,15 +267,35 @@ func CreateFeed(store *storage.Storage, userID int64, feedCreationRequest *model
 	return subscription, nil
 }
 
-// RefreshFeed refreshes a feed.
+// RefreshFeed refreshes a feed with a background context.
 func RefreshFeed(store *storage.Storage, userID, feedID int64, forceRefresh bool) *locale.LocalizedErrorWrapper {
+	return RefreshFeedContext(context.Background(), store, userID, feedID, forceRefresh)
+}
+
+// RefreshFeedContext refreshes a feed while fencing concurrent and stale work.
+func RefreshFeedContext(ctx context.Context, store *storage.Storage, userID, feedID int64, forceRefresh bool) *locale.LocalizedErrorWrapper {
+	return refreshFeedContext(ctx, store, userID, feedID, forceRefresh, false)
+}
+
+// RefreshScheduledFeedContext refreshes a scheduler-origin job. Claim time
+// rechecks due and disabled state so work queued before a manual refresh is
+// skipped rather than running redundantly.
+func RefreshScheduledFeedContext(ctx context.Context, store *storage.Storage, userID, feedID int64) *locale.LocalizedErrorWrapper {
+	return refreshFeedContext(ctx, store, userID, feedID, false, true)
+}
+
+func refreshFeedContext(ctx context.Context, store *storage.Storage, userID, feedID int64, forceRefresh, scheduled bool) *locale.LocalizedErrorWrapper {
+	if err := ctx.Err(); err != nil {
+		return locale.NewLocalizedErrorWrapper(err, "")
+	}
+
 	slog.Debug("Begin feed refresh process",
 		slog.Int64("user_id", userID),
 		slog.Int64("feed_id", feedID),
 		slog.Bool("force_refresh", forceRefresh),
 	)
 
-	originalFeed, storeErr := store.FeedByID(userID, feedID)
+	originalFeed, storeErr := store.FeedByIDContext(ctx, userID, feedID)
 	if storeErr != nil {
 		return locale.NewLocalizedErrorWrapper(storeErr, "error.database_error", storeErr)
 	}
@@ -218,10 +304,49 @@ func RefreshFeed(store *storage.Storage, userID, feedID int64, forceRefresh bool
 		return locale.NewLocalizedErrorWrapper(ErrFeedNotFound, "error.feed_not_found")
 	}
 
+	claimToken, err := newFeedRefreshClaimToken()
+	if err != nil {
+		return locale.NewLocalizedErrorWrapper(err, "error.database_error", err)
+	}
+	claim := store.ClaimFeedRefreshContext
+	if scheduled {
+		claim = store.ClaimScheduledFeedRefreshContext
+	}
+	claimed, claimErr := claim(ctx, userID, feedID, claimToken, feedRefreshLease())
+	if claimErr != nil {
+		return locale.NewLocalizedErrorWrapper(claimErr, "error.database_error", claimErr)
+	}
+	if !claimed {
+		if scheduled {
+			// The selected row is no longer due or has been disabled. This is a
+			// successful stale-job discard, not an API-visible refresh failure.
+			return nil
+		}
+		return locale.NewLocalizedErrorWrapper(storage.ErrFeedRefreshClaimed, "error.database_error", storage.ErrFeedRefreshClaimed)
+	}
+	defer func() {
+		releaseCtx, cancel := context.WithTimeout(context.Background(), feedRefreshReleaseTimeout)
+		defer cancel()
+		if releaseErr := store.ReleaseFeedRefreshContext(releaseCtx, userID, feedID, claimToken); releaseErr != nil && !errors.Is(releaseErr, storage.ErrFeedRefreshClaimLost) {
+			slog.Error("Unable to release feed refresh claim",
+				slog.Int64("user_id", userID),
+				slog.Int64("feed_id", feedID),
+				slog.Any("error", releaseErr),
+			)
+		}
+	}()
+	ctx, stopHeartbeat := feedRefreshContext(ctx, store, userID, feedID, claimToken, feedRefreshLease())
+	defer stopHeartbeat()
+
+	var pendingIntegrations *model.Integration
+	var refreshEntries model.Entries
+	var updateExistingEntries bool
+	var feedModified bool
+
 	weeklyEntryCount := 0
 	if config.Opts.PollingScheduler() == model.SchedulerEntryFrequency {
 		var weeklyCountErr error
-		weeklyEntryCount, weeklyCountErr = store.WeeklyFeedEntryCount(userID, feedID)
+		weeklyEntryCount, weeklyCountErr = store.WeeklyFeedEntryCountContext(ctx, userID, feedID)
 		if weeklyCountErr != nil {
 			return locale.NewLocalizedErrorWrapper(weeklyCountErr, "error.database_error", weeklyCountErr)
 		}
@@ -232,6 +357,7 @@ func RefreshFeed(store *storage.Storage, userID, feedID int64, forceRefresh bool
 
 	requestBuilder := fetcher.NewRequestBuilder().
 		WithUsernameAndPassword(originalFeed.Username, originalFeed.Password).
+		WithCredentialOrigin(originalFeed.FeedURL).
 		WithUserAgent(originalFeed.UserAgent, config.Opts.HTTPClientUserAgent()).
 		WithCookie(originalFeed.Cookie).
 		WithTimeout(config.Opts.HTTPClientTimeout()).
@@ -249,7 +375,7 @@ func RefreshFeed(store *storage.Storage, userID, feedID int64, forceRefresh bool
 			WithLastModified(originalFeed.LastModifiedHeader)
 	}
 
-	responseHandler := fetcher.NewResponseHandler(requestBuilder.ExecuteRequest(originalFeed.FeedURL))
+	responseHandler := fetcher.NewResponseHandler(requestBuilder.ExecuteRequestWithContext(ctx, originalFeed.FeedURL))
 	defer responseHandler.Close()
 
 	if responseHandler.IsRateLimited() {
@@ -271,12 +397,17 @@ func RefreshFeed(store *storage.Storage, userID, feedID int64, forceRefresh bool
 			slog.String("feed_url", urllib.RedactedURL(originalFeed.FeedURL)),
 			slog.Any("error", localizedError.Error()),
 		)
-		return getTranslatedLocalizedError(store, userID, originalFeed, localizedError)
+		return getTranslatedLocalizedError(ctx, store, userID, originalFeed, localizedError, claimToken)
 	}
 
-	if store.AnotherFeedURLExists(userID, originalFeed.ID, responseHandler.EffectiveURL()) {
+	duplicateURL, duplicateErr := store.AnotherFeedURLExistsContext(ctx, userID, originalFeed.ID, responseHandler.EffectiveURL())
+	if duplicateErr != nil {
+		localizedError := locale.NewLocalizedErrorWrapper(duplicateErr, "error.database_error", duplicateErr)
+		return getTranslatedLocalizedError(ctx, store, userID, originalFeed, localizedError, claimToken)
+	}
+	if duplicateURL {
 		localizedError := locale.NewLocalizedErrorWrapper(ErrDuplicatedFeed, "error.duplicated_feed")
-		return getTranslatedLocalizedError(store, userID, originalFeed, localizedError)
+		return getTranslatedLocalizedError(ctx, store, userID, originalFeed, localizedError, claimToken)
 	}
 
 	if ignoreHTTPCache || responseHandler.IsModified(originalFeed.EtagHeader, originalFeed.LastModifiedHeader) {
@@ -290,7 +421,7 @@ func RefreshFeed(store *storage.Storage, userID, feedID int64, forceRefresh bool
 		responseBody, localizedError := responseHandler.ReadBody(config.Opts.HTTPClientMaxBodySize())
 		if localizedError != nil {
 			slog.Warn("Unable to fetch feed", slog.String("feed_url", urllib.RedactedURL(originalFeed.FeedURL)), slog.Any("error", localizedError.Error()))
-			return localizedError
+			return getTranslatedLocalizedError(ctx, store, userID, originalFeed, localizedError, claimToken)
 		}
 
 		updatedFeed, parseErr := parser.ParseFeed(responseHandler.EffectiveURL(), bytes.NewReader(responseBody))
@@ -299,7 +430,7 @@ func RefreshFeed(store *storage.Storage, userID, feedID int64, forceRefresh bool
 			if errors.Is(parseErr, parser.ErrFeedFormatNotDetected) {
 				localizedError = locale.NewLocalizedErrorWrapper(parseErr, "error.feed_format_not_detected", parseErr)
 			}
-			return getTranslatedLocalizedError(store, userID, originalFeed, localizedError)
+			return getTranslatedLocalizedError(ctx, store, userID, originalFeed, localizedError, claimToken)
 		}
 
 		// Use the RSS TTL value, or the Cache-Control or Expires HTTP headers if available.
@@ -325,39 +456,30 @@ func RefreshFeed(store *storage.Storage, userID, feedID int64, forceRefresh bool
 		)
 
 		originalFeed.Entries = updatedFeed.Entries
-		processor.ProcessFeedEntries(store, originalFeed, userID, forceRefresh)
+		processor.ProcessFeedEntriesContext(ctx, store, originalFeed, userID, forceRefresh)
 
 		// We don't update existing entries when the crawler is enabled (we crawl only inexisting entries).
 		// We also skip updating existing entries if the feed has ignore_entry_updates enabled.
 		// Unless it is forced to refresh.
-		updateExistingEntries := forceRefresh || (!originalFeed.Crawler && !originalFeed.IgnoreEntryUpdates)
-		newEntries, storeErr := store.RefreshFeedEntries(originalFeed.UserID, originalFeed.ID, originalFeed.Entries, updateExistingEntries)
-		if storeErr != nil {
-			localizedError := locale.NewLocalizedErrorWrapper(storeErr, "error.database_error", storeErr)
-			return getTranslatedLocalizedError(store, userID, originalFeed, localizedError)
-		}
+		updateExistingEntries = forceRefresh || (!originalFeed.Crawler && !originalFeed.IgnoreEntryUpdates)
+		refreshEntries = originalFeed.Entries
+		feedModified = true
 
-		userIntegrations, intErr := store.Integration(userID)
+		userIntegrations, intErr := store.IntegrationContext(ctx, userID)
 		if intErr != nil {
 			slog.Error("Fetching integrations failed; the refresh process will go on, but no integrations will run this time",
 				slog.Int64("user_id", userID),
 				slog.Int64("feed_id", feedID),
 				slog.Any("error", intErr),
 			)
-		} else if userIntegrations != nil && len(newEntries) > 0 {
-			go integration.PushEntries(originalFeed, newEntries, userIntegrations)
+		} else {
+			pendingIntegrations = userIntegrations
 		}
 
 		originalFeed.EtagHeader = responseHandler.ETag()
 		originalFeed.LastModifiedHeader = responseHandler.LastModified()
 		originalFeed.Language = updatedFeed.Language
 		originalFeed.IconURL = updatedFeed.IconURL
-		iconChecker := icon.NewIconChecker(store, originalFeed)
-		if forceRefresh {
-			iconChecker.UpdateOrCreateFeedIcon()
-		} else {
-			iconChecker.CreateFeedIconIfMissing()
-		}
 	} else {
 		slog.Debug("Feed not modified",
 			slog.Int64("user_id", userID),
@@ -373,10 +495,35 @@ func RefreshFeed(store *storage.Storage, userID, feedID int64, forceRefresh bool
 
 	originalFeed.ResetErrorCounter()
 
-	if storeErr := store.UpdateFeed(originalFeed); storeErr != nil {
+	newEntries, storeErr := store.CommitFeedRefreshWithClaimContext(
+		ctx,
+		originalFeed,
+		originalFeed.UserID,
+		originalFeed.ID,
+		refreshEntries,
+		updateExistingEntries,
+		claimToken,
+		feedRefreshLease(),
+	)
+	if storeErr != nil {
 		localizedError := locale.NewLocalizedErrorWrapper(storeErr, "error.database_error", storeErr)
-		return getTranslatedLocalizedError(store, userID, originalFeed, localizedError)
+		return getTranslatedLocalizedError(ctx, store, userID, originalFeed, localizedError, claimToken)
 	}
 
+	// Publication starts only after entries, FTS, enclosures, and refresh-owned
+	// metadata have committed. It is intentionally before icon I/O so an icon
+	// failure or cancellation cannot suppress delivery of committed entries.
+	if pendingIntegrations != nil && len(newEntries) > 0 {
+		go integration.PushEntries(originalFeed, newEntries, pendingIntegrations)
+	}
+
+	if feedModified {
+		iconChecker := icon.NewIconChecker(store, originalFeed)
+		if forceRefresh {
+			iconChecker.UpdateOrCreateFeedIconContext(ctx)
+		} else {
+			iconChecker.CreateFeedIconIfMissingContext(ctx)
+		}
+	}
 	return nil
 }

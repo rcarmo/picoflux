@@ -4,9 +4,17 @@
 package api // import "miniflux.app/v2/internal/api"
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"log/slog"
+	"mime"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 
 	"miniflux.app/v2/internal/config"
 	"miniflux.app/v2/internal/http/request"
@@ -23,16 +31,114 @@ func newMiddleware(s *storage.Storage) *middleware {
 }
 func (m *middleware) withCORSHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "X-Auth-Token, Authorization, Content-Type, Accept")
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			w.Header().Add("Vary", "Origin")
+			if sameOriginRequest(r, origin) {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "X-Auth-Token, Authorization, Content-Type, Accept")
+			} else if isMutationRequest(r) {
+				response.JSONForbidden(w, r)
+				return
+			}
+		}
+
 		if r.Method == http.MethodOptions {
 			w.Header().Set("Access-Control-Max-Age", "3600")
 			response.NoContent(w, r)
 			return
 		}
+
+		if r.Method == http.MethodHead && isFetchContentMutation(r) {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+			return
+		}
+		if requiresJSONContentType(r) {
+			if !isJSONContentType(r.Header.Get("Content-Type")) {
+				response.NewBuilder(w, r).
+					WithStatus(http.StatusUnsupportedMediaType).
+					WithHeader("Content-Type", "application/json").
+					WithBodyAsString(`{"error_message":"unsupported media type"}`).
+					Write()
+				return
+			}
+			if err := validateJSONRequestBody(r); err != nil {
+				response.JSONBadRequest(w, r, err)
+				return
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func sameOriginRequest(r *http.Request, value string) bool {
+	origin, err := url.Parse(value)
+	if err != nil || origin.Scheme == "" || origin.Host == "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.Fragment != "" {
+		return false
+	}
+
+	scheme := "http"
+	if r.TLS != nil || config.Opts.HTTPS() {
+		scheme = "https"
+	}
+	return strings.EqualFold(origin.Scheme, scheme) && strings.EqualFold(origin.Host, r.Host)
+}
+
+func isMutationRequest(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+		return true
+	}
+	if r.Method == http.MethodOptions {
+		requestedMethod := r.Header.Get("Access-Control-Request-Method")
+		return requestedMethod != "" && requestedMethod != http.MethodGet && requestedMethod != http.MethodHead
+	}
+	return isFetchContentMutation(r)
+}
+
+func isFetchContentMutation(r *http.Request) bool {
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || !strings.HasSuffix(r.URL.Path, "/fetch-content") {
+		return false
+	}
+	update, err := strconv.ParseBool(r.URL.Query().Get("update_content"))
+	return err == nil && update
+}
+
+func requiresJSONContentType(r *http.Request) bool {
+	if r.Method != http.MethodPost && r.Method != http.MethodPut && r.Method != http.MethodPatch {
+		return false
+	}
+	if r.ContentLength == 0 || r.URL.Path == "/v1/import" {
+		return false
+	}
+	return true
+}
+
+func validateJSONRequestBody(r *http.Request) error {
+	payload, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	r.Body = io.NopCloser(bytes.NewReader(payload))
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	var document json.RawMessage
+	if err := decoder.Decode(&document); err != nil {
+		return fmt.Errorf("invalid JSON request body: %w", err)
+	}
+	var trailing json.RawMessage
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			err = fmt.Errorf("multiple JSON documents")
+		}
+		return fmt.Errorf("invalid trailing JSON data: %w", err)
+	}
+	return nil
+}
+
+func isJSONContentType(value string) bool {
+	mediaType, _, err := mime.ParseMediaType(value)
+	return err == nil && strings.EqualFold(mediaType, "application/json")
 }
 
 func (m *middleware) validateAPIKeyAuth(next http.Handler) http.Handler {

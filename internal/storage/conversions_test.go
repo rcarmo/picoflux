@@ -224,7 +224,7 @@ func TestCategoryReplaceByName(t *testing.T) {
 	}
 }
 
-func TestCategoryByTitleCaseInsensitiveSQLite(t *testing.T) {
+func TestCategoryCaseInsensitiveUniquenessSQLite(t *testing.T) {
 	store := newTestStore(t)
 	other := createTestUser(t, store, "other")
 	user := createTestUser(t, store, "reader")
@@ -238,12 +238,14 @@ func TestCategoryByTitleCaseInsensitiveSQLite(t *testing.T) {
 	}
 	// A case-insensitive match from another user must not take precedence.
 	create(other.ID, "NEWS")
-	oldest := create(user.ID, "News")
-	exact := create(user.ID, "news")
-	for title, want := range map[string]int64{"NEWS": oldest, "News": oldest, "news": exact} {
+	categoryID := create(user.ID, "News")
+	if _, err := store.CreateCategory(user.ID, &model.CategoryCreationRequest{Title: "news"}); !errors.Is(err, ErrCategoryAlreadyExists) {
+		t.Fatalf("expected typed mixed-case duplicate error, got %v", err)
+	}
+	for _, title := range []string{"NEWS", "News", "news"} {
 		category, err := store.CategoryByTitle(user.ID, title)
-		if err != nil || category == nil || category.ID != want {
-			t.Errorf("lookup %q: got %+v, %v; want category %d", title, category, err, want)
+		if err != nil || category == nil || category.ID != categoryID {
+			t.Errorf("lookup %q: got %+v, %v; want category %d", title, category, err, categoryID)
 		}
 	}
 }

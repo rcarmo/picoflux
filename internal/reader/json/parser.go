@@ -25,9 +25,18 @@ func Parse(baseURL string, data io.Reader) (*model.Feed, error) {
 		reader.Discard(len(utf8BOM))
 	}
 
+	decoder := json.NewDecoder(reader)
 	jsonFeed := new(JSONFeed)
-	if err := json.NewDecoder(reader).Decode(jsonFeed); err != nil {
+	if err := decoder.Decode(jsonFeed); err != nil {
 		return nil, fmt.Errorf("json: unable to parse feed: %w", err)
+	}
+
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return nil, fmt.Errorf("json: unable to parse feed: multiple JSON documents")
+		}
+		return nil, fmt.Errorf("json: unable to parse feed: trailing data: %w", err)
 	}
 
 	return NewJSONAdapter(jsonFeed).BuildFeed(baseURL), nil

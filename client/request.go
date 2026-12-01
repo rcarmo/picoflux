@@ -10,9 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -60,7 +60,16 @@ func (r *request) Put(ctx context.Context, path string, data any) (io.ReadCloser
 }
 
 func (r *request) Delete(ctx context.Context, path string) error {
-	_, err := r.execute(ctx, http.MethodDelete, path, nil)
+	return discardResponse(r.execute(ctx, http.MethodDelete, path, nil))
+}
+
+func discardResponse(body io.ReadCloser, err error) error {
+	if body != nil {
+		closeErr := body.Close()
+		if err == nil {
+			return closeErr
+		}
+	}
 	return err
 }
 
@@ -82,7 +91,20 @@ func (r *request) execute(
 		return nil, err
 	}
 
-	request, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
+	var body io.Reader
+	if data != nil {
+		if reader, ok := data.(io.ReadCloser); ok {
+			body = reader
+		} else {
+			payload, err := json.Marshal(data)
+			if err != nil {
+				return nil, fmt.Errorf("miniflux: unable to marshal request payload: %w", err)
+			}
+			body = bytes.NewReader(payload)
+		}
+	}
+
+	request, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -93,62 +115,46 @@ func (r *request) execute(
 		request.SetBasicAuth(r.username, r.password)
 	}
 
-	if data != nil {
-		switch data := data.(type) {
-		case io.ReadCloser:
-			request.Body = data
-		default:
-			request.Body = io.NopCloser(bytes.NewBuffer(r.toJSON(data)))
-		}
-	}
-
 	client := r.client
-	response, err := client.Do(request)
+	if client == nil {
+		client = http.DefaultClient
+	}
+	response, err := safeClient(client, u, r.username != "" || r.password != "" || r.apiKey != "").Do(request)
 	if err != nil {
 		return nil, err
 	}
 
+	if response.StatusCode >= 200 && response.StatusCode < 300 {
+		if response.StatusCode == http.StatusNoContent {
+			response.Body.Close()
+			return nil, nil
+		}
+		return response.Body, nil
+	}
+
+	defer response.Body.Close()
 	switch response.StatusCode {
 	case http.StatusUnauthorized:
-		response.Body.Close()
 		return nil, ErrNotAuthorized
 	case http.StatusForbidden:
-		response.Body.Close()
 		return nil, ErrForbidden
+	case http.StatusNotFound:
+		return nil, ErrNotFound
 	case http.StatusInternalServerError:
-		defer response.Body.Close()
-
 		var resp errorResponse
-		decoder := json.NewDecoder(response.Body)
-		// If we failed to decode, just return a generic ErrServerError
-		if err := decoder.Decode(&resp); err != nil {
+		if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&resp); err != nil {
 			return nil, ErrServerError
 		}
 		return nil, errors.New("miniflux: internal server error: " + resp.ErrorMessage)
-	case http.StatusNotFound:
-		response.Body.Close()
-		return nil, ErrNotFound
-	case http.StatusNoContent:
-		response.Body.Close()
-		return nil, nil
 	case http.StatusBadRequest:
-		defer response.Body.Close()
-
 		var resp errorResponse
-		decoder := json.NewDecoder(response.Body)
-		if err := decoder.Decode(&resp); err != nil {
+		if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&resp); err != nil {
 			return nil, fmt.Errorf("%w (%v)", ErrBadRequest, err)
 		}
-
 		return nil, fmt.Errorf("%w (%s)", ErrBadRequest, resp.ErrorMessage)
+	default:
+		return nil, fmt.Errorf("miniflux: unexpected HTTP status %d (%s)", response.StatusCode, http.StatusText(response.StatusCode))
 	}
-
-	if response.StatusCode > 400 {
-		response.Body.Close()
-		return nil, fmt.Errorf("miniflux: status code=%d", response.StatusCode)
-	}
-
-	return response.Body, nil
 }
 
 func (r *request) buildHeaders() http.Header {
@@ -162,12 +168,28 @@ func (r *request) buildHeaders() http.Header {
 	return headers
 }
 
-func (r *request) toJSON(v any) []byte {
-	b, err := json.Marshal(v)
-	if err != nil {
-		log.Println("Unable to convert interface to JSON:", err)
-		return []byte("")
+func safeClient(base *http.Client, requestURL *url.URL, authenticated bool) *http.Client {
+	client := *base
+	if !authenticated {
+		return &client
 	}
 
-	return b
+	redirectPolicy := client.CheckRedirect
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if !sameOrigin(requestURL, req.URL) {
+			return errors.New("miniflux: refusing authenticated redirect to a different origin")
+		}
+		if redirectPolicy != nil {
+			return redirectPolicy(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return &client
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
 }

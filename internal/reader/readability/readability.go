@@ -7,9 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"strings"
-
-	"miniflux.app/v2/internal/urllib"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/andybalholm/cascadia"
@@ -74,16 +73,19 @@ func (c candidateList) String() string {
 
 // ExtractContent returns relevant content.
 func ExtractContent(page io.Reader) (baseURL string, extractedContent string, err error) {
+	return ExtractContentWithPageURL(page, "")
+}
+
+// ExtractContentWithPageURL returns relevant content and resolves a relative
+// HTML base element against the effective page URL.
+func ExtractContentWithPageURL(page io.Reader, pageURL string) (baseURL string, extractedContent string, err error) {
 	document, err := goquery.NewDocumentFromReader(page)
 	if err != nil {
 		return "", "", err
 	}
 
 	if hrefValue, exists := document.FindMatcher(goquery.Single("head base")).Attr("href"); exists {
-		hrefValue = strings.TrimSpace(hrefValue)
-		if urllib.IsAbsoluteURL(hrefValue) {
-			baseURL = hrefValue
-		}
+		baseURL = resolveHTMLBaseURL(pageURL, hrefValue)
 	}
 
 	document.Find("script,style").Remove()
@@ -102,6 +104,32 @@ func ExtractContent(page io.Reader) (baseURL string, extractedContent string, er
 
 	extractedContent = getArticle(topCandidate, candidates)
 	return baseURL, extractedContent, nil
+}
+
+func resolveHTMLBaseURL(pageURL, href string) string {
+	href = strings.TrimSpace(href)
+	if href == "" {
+		return ""
+	}
+
+	reference, err := url.Parse(href)
+	if err != nil {
+		return ""
+	}
+
+	resolved := reference
+	if !reference.IsAbs() {
+		base, err := url.Parse(pageURL)
+		if err != nil || !base.IsAbs() || base.Host == "" {
+			return ""
+		}
+		resolved = base.ResolveReference(reference)
+	}
+
+	if resolved.Host == "" || (!strings.EqualFold(resolved.Scheme, "http") && !strings.EqualFold(resolved.Scheme, "https")) {
+		return ""
+	}
+	return resolved.String()
 }
 
 func getSelectionLength(s *goquery.Selection) int {

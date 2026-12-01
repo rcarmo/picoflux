@@ -11,6 +11,12 @@ import (
 	"miniflux.app/v2/internal/config"
 )
 
+func TestEInkImageRelativeURLLeavesRelativeImagesUnchanged(t *testing.T) {
+	if got := EInkImageRelativeURL("/local.png"); got != "/local.png" {
+		t.Fatalf("got %q, want relative URL unchanged", got)
+	}
+}
+
 func TestRewriteDocumentWithEInkImageProxyURL(t *testing.T) {
 	os.Clearenv()
 	os.Setenv("MEDIA_PROXY_PRIVATE_KEY", "test")

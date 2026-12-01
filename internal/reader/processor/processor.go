@@ -4,6 +4,7 @@
 package processor // import "miniflux.app/v2/internal/reader/processor"
 
 import (
+	"context"
 	"log/slog"
 	"net/url"
 	"slices"
@@ -26,9 +27,13 @@ import (
 
 // ProcessFeedEntries downloads original web page for entries and apply filters.
 func ProcessFeedEntries(store *storage.Storage, feed *model.Feed, userID int64, forceRefresh bool) {
+	ProcessFeedEntriesContext(context.Background(), store, feed, userID, forceRefresh)
+}
+
+func ProcessFeedEntriesContext(ctx context.Context, store *storage.Storage, feed *model.Feed, userID int64, forceRefresh bool) {
 	var filteredEntries model.Entries
 
-	user, storeErr := store.UserByID(userID)
+	user, storeErr := store.UserByIDContext(ctx, userID)
 	if storeErr != nil {
 		slog.Error("Database error", slog.Any("error", storeErr))
 		return
@@ -52,8 +57,11 @@ func ProcessFeedEntries(store *storage.Storage, feed *model.Feed, userID int64, 
 	)
 
 	requestBuilder := fetcher.NewRequestBuilder().
+		WithContext(ctx).
 		WithUserAgent(feed.UserAgent, config.Opts.HTTPClientUserAgent()).
+		WithUsernameAndPassword(feed.Username, feed.Password).
 		WithCookie(feed.Cookie).
+		WithCredentialOrigin(feed.FeedURL).
 		WithTimeout(config.Opts.HTTPClientTimeout()).
 		WithProxyRotator(proxyrotator.ProxyRotatorInstance).
 		WithCustomFeedProxyURL(feed.ProxyURL).
@@ -64,9 +72,12 @@ func ProcessFeedEntries(store *storage.Storage, feed *model.Feed, userID int64, 
 
 	// Processing older entries first ensures that their creation timestamp is lower than newer entries.
 	for _, entry := range slices.Backward(feed.Entries) {
+		if ctx.Err() != nil {
+			return
+		}
 		slog.Debug("Processing entry",
 			slog.Int64("user_id", user.ID),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 			slog.String("entry_hash", entry.Hash),
 			slog.String("entry_title", entry.Title),
 			slog.Int64("feed_id", feed.ID),
@@ -76,7 +87,7 @@ func ProcessFeedEntries(store *storage.Storage, feed *model.Feed, userID int64, 
 		if filter.IsBlockedEntry(blockRules, allowRules, feed, entry) {
 			slog.Debug("Entry is blocked by filter rules",
 				slog.Int64("user_id", user.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.String("entry_hash", entry.Hash),
 				slog.String("entry_title", entry.Title),
 				slog.Int64("feed_id", feed.ID),
@@ -93,12 +104,16 @@ func ProcessFeedEntries(store *storage.Storage, feed *model.Feed, userID int64, 
 
 		webpageBaseURL := ""
 		entry.URL = rewrite.RewriteEntryURL(feed, entry)
-		entryIsNew := store.IsNewEntry(feed.ID, entry.Hash)
+		entryIsNew, entryLookupErr := store.IsNewEntryContext(ctx, feed.ID, entry.Hash)
+		if entryLookupErr != nil {
+			slog.Error("Database error while checking entry", slog.Any("error", entryLookupErr), slog.Int64("feed_id", feed.ID), slog.String("entry_hash", entry.Hash))
+			return
+		}
 		contentExtractedSuccessfully := false
 		if feed.Crawler && (entryIsNew || forceRefresh) {
 			slog.Debug("Scraping entry",
 				slog.Int64("user_id", user.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.String("entry_hash", entry.Hash),
 				slog.String("entry_title", entry.Title),
 				slog.Int64("feed_id", feed.ID),
@@ -128,9 +143,12 @@ func ProcessFeedEntries(store *storage.Storage, feed *model.Feed, userID int64, 
 			}
 
 			if scraperErr != nil {
+				if ctx.Err() != nil {
+					return
+				}
 				slog.Warn("Unable to scrape entry",
 					slog.Int64("user_id", user.ID),
-					slog.String("entry_url", entry.URL),
+					slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 					slog.Int64("feed_id", feed.ID),
 					slog.String("feed_url", urllib.RedactedURL(feed.FeedURL)),
 					slog.Any("error", scraperErr),
@@ -148,7 +166,7 @@ func ProcessFeedEntries(store *storage.Storage, feed *model.Feed, userID int64, 
 		if contentExtractedSuccessfully && filter.IsBlockedEntry(blockRules, allowRules, feed, entry) {
 			slog.Debug("Entry is blocked by filter rules",
 				slog.Int64("user_id", user.ID),
-				slog.String("entry_url", entry.URL),
+				slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 				slog.String("entry_hash", entry.Hash),
 				slog.String("entry_title", entry.Title),
 				slog.Int64("feed_id", feed.ID),
@@ -165,13 +183,22 @@ func ProcessFeedEntries(store *storage.Storage, feed *model.Feed, userID int64, 
 		// The sanitizer should always run at the end of the process to make sure unsafe HTML is filtered out.
 		entry.Content = sanitizer.SanitizeHTML(webpageBaseURL, entry.Content, &sanitizer.SanitizerOptions{OpenLinksInNewTab: user.OpenExternalLinksInNewTab})
 
-		updateEntryReadingTime(store, feed, entry, entryIsNew, user)
+		if readingTimeErr := updateEntryReadingTimeContext(ctx, store, feed, entry, entryIsNew, user); readingTimeErr != nil {
+			slog.Error("Unable to update entry reading time", slog.Any("error", readingTimeErr), slog.Int64("feed_id", feed.ID), slog.String("entry_hash", entry.Hash))
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
 
 		filteredEntries = append(filteredEntries, entry)
 	}
 
 	if user.ShowReadingTime && shouldFetchYouTubeWatchTimeInBulk() {
-		fetchYouTubeWatchTimeInBulk(filteredEntries)
+		fetchYouTubeWatchTimeInBulkContext(ctx, filteredEntries)
+		if ctx.Err() != nil {
+			return
+		}
 	}
 
 	feed.Entries = filteredEntries
@@ -179,12 +206,19 @@ func ProcessFeedEntries(store *storage.Storage, feed *model.Feed, userID int64, 
 
 // ProcessEntryWebPage downloads the entry web page and apply rewrite rules.
 func ProcessEntryWebPage(feed *model.Feed, entry *model.Entry, user *model.User) error {
+	return ProcessEntryWebPageContext(context.Background(), feed, entry, user)
+}
+
+func ProcessEntryWebPageContext(ctx context.Context, feed *model.Feed, entry *model.Entry, user *model.User) error {
 	startTime := time.Now()
 	entry.URL = rewrite.RewriteEntryURL(feed, entry)
 
 	requestBuilder := fetcher.NewRequestBuilder().
+		WithContext(ctx).
 		WithUserAgent(feed.UserAgent, config.Opts.HTTPClientUserAgent()).
+		WithUsernameAndPassword(feed.Username, feed.Password).
 		WithCookie(feed.Cookie).
+		WithCredentialOrigin(feed.FeedURL).
 		WithTimeout(config.Opts.HTTPClientTimeout()).
 		WithProxyRotator(proxyrotator.ProxyRotatorInstance).
 		WithCustomFeedProxyURL(feed.ProxyURL).

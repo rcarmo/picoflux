@@ -103,17 +103,17 @@ func (c *Client) SaveURL(url string) error {
 	if resp.StatusCode >= 400 {
 		var errResponse errorResponse
 		if err = json.Unmarshal(b, &errResponse); err != nil {
-			return fmt.Errorf("omnivore: failed to save URL: status=%d %s", resp.StatusCode, string(b))
+			return fmt.Errorf("omnivore: failed to save URL: status=%d %s", resp.StatusCode, client.SafeResponseDiagnostic(b))
 		}
 		if len(errResponse.Errors) > 0 {
-			return fmt.Errorf("omnivore: failed to save URL: status=%d %s", resp.StatusCode, errResponse.Errors[0].Message)
+			return fmt.Errorf("omnivore: failed to save URL: status=%d %s", resp.StatusCode, client.SafeResponseDiagnostic([]byte(errResponse.Errors[0].Message)))
 		}
-		return fmt.Errorf("omnivore: failed to save URL: status=%d %s", resp.StatusCode, string(b))
+		return fmt.Errorf("omnivore: failed to save URL: status=%d %s", resp.StatusCode, client.SafeResponseDiagnostic(b))
 	}
 
 	var successResp successResponse
 	if err = json.Unmarshal(b, &successResp); err != nil {
-		return fmt.Errorf("omnivore: failed to parse response, however the request appears successful, is the url correct?: status=%d %s", resp.StatusCode, string(b))
+		return fmt.Errorf("omnivore: failed to parse response, however the request appears successful, is the url correct?: status=%d %s", resp.StatusCode, client.SafeResponseDiagnostic(b))
 	}
 
 	return nil

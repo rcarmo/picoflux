@@ -4,6 +4,7 @@
 package storage // import "miniflux.app/v2/internal/storage"
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -342,6 +343,11 @@ func (s *Storage) UserLanguage(userID int64) (language string) {
 
 // UserByID finds a user by the ID.
 func (s *Storage) UserByID(userID int64) (*model.User, error) {
+	return s.UserByIDContext(context.Background(), userID)
+}
+
+// UserByIDContext fetches a user while observing operation cancellation.
+func (s *Storage) UserByIDContext(ctx context.Context, userID int64) (*model.User, error) {
 	query := `
 		SELECT
 			id,
@@ -380,7 +386,7 @@ func (s *Storage) UserByID(userID int64) (*model.User, error) {
 		WHERE
 			id = $1
 	`
-	return s.fetchUser(query, userID)
+	return s.fetchUserContext(ctx, query, userID)
 }
 
 // UserByUsername finds a user by the username.
@@ -517,14 +523,18 @@ func (s *Storage) UserByAPIKey(token string) (*model.User, error) {
 		INNER JOIN
 			api_keys ON api_keys.user_id=u.id
 		WHERE
-			api_keys.token = $1
+			api_keys.token_hash = $1
 	`
-	return s.fetchUser(query, token)
+	return s.fetchUser(query, crypto.HashToken(token))
 }
 
 func (s *Storage) fetchUser(query string, args ...any) (*model.User, error) {
+	return s.fetchUserContext(context.Background(), query, args...)
+}
+
+func (s *Storage) fetchUserContext(ctx context.Context, query string, args ...any) (*model.User, error) {
 	var user model.User
-	err := s.db.QueryRow(query, args...).Scan(
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(
 		&user.ID,
 		&user.Username,
 		&user.IsAdmin,
@@ -662,6 +672,9 @@ func (s *Storage) Users() (model.Users, error) {
 		}
 
 		users = append(users, &user)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf(`store: unable to iterate users: %v`, err)
 	}
 
 	return users, nil

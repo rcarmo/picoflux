@@ -1215,6 +1215,13 @@ func TestCleanupArchiveReadIntervalOptionParsing(t *testing.T) {
 	if configParser.options.CleanupArchiveReadInterval().Hours() != 24*30 {
 		t.Fatalf("Expected CLEANUP_ARCHIVE_READ_DAYS to be 30 days")
 	}
+
+	if err := configParser.parseLines([]string{"CLEANUP_ARCHIVE_READ_DAYS=-1"}); err != nil {
+		t.Fatalf("Expected -1 disable sentinel: %v", err)
+	}
+	if configParser.options.CleanupArchiveReadInterval() >= 0 {
+		t.Fatal("Expected CLEANUP_ARCHIVE_READ_DAYS=-1 to disable read archiving")
+	}
 }
 
 func TestCleanupArchiveUnreadIntervalOptionParsing(t *testing.T) {
@@ -1230,6 +1237,18 @@ func TestCleanupArchiveUnreadIntervalOptionParsing(t *testing.T) {
 
 	if configParser.options.CleanupArchiveUnreadInterval().Hours() != 24*90 {
 		t.Fatalf("Expected CLEANUP_ARCHIVE_UNREAD_DAYS to be 90 days")
+	}
+
+	if err := configParser.parseLines([]string{"CLEANUP_ARCHIVE_UNREAD_DAYS=-1"}); err != nil {
+		t.Fatalf("Expected -1 disable sentinel: %v", err)
+	}
+	if configParser.options.CleanupArchiveUnreadInterval() >= 0 {
+		t.Fatal("Expected CLEANUP_ARCHIVE_UNREAD_DAYS=-1 to disable unread archiving")
+	}
+
+	negativeParser := NewConfigParser()
+	if err := negativeParser.parseLines([]string{"CLEANUP_REMOVE_SESSIONS_DAYS=-1"}); err == nil {
+		t.Fatal("Expected -1 to remain invalid for non-archive retention options")
 	}
 }
 

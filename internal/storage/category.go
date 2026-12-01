@@ -7,12 +7,16 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"miniflux.app/v2/internal/model"
 )
 
 // ErrNoCategory is returned when a user does not have any category.
 var ErrNoCategory = errors.New("store: no category found")
+
+// ErrCategoryAlreadyExists reports a case-insensitive category-title collision.
+var ErrCategoryAlreadyExists = errors.New("store: category already exists")
 
 // AnotherCategoryExists checks if another category exists with the same title.
 func (s *Storage) AnotherCategoryExists(userID, categoryID int64, title string) bool {
@@ -113,6 +117,9 @@ func (s *Storage) Categories(userID int64) (model.Categories, error) {
 
 		categories = append(categories, category)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf(`store: unable to iterate categories: %v`, err)
+	}
 
 	return categories, nil
 }
@@ -173,6 +180,9 @@ func (s *Storage) CategoriesWithFeedCount(userID int64, sortOrder string) (model
 
 		categories = append(categories, category)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf(`store: unable to iterate categories with feed counts: %v`, err)
+	}
 
 	return categories, nil
 }
@@ -205,6 +215,9 @@ func (s *Storage) CreateCategory(userID int64, request *model.CategoryCreationRe
 	)
 
 	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			return nil, fmt.Errorf("%w: %q", ErrCategoryAlreadyExists, request.Title)
+		}
 		return nil, fmt.Errorf(`store: unable to create category %q for user ID %d: %v`, request.Title, userID, err)
 	}
 
@@ -223,6 +236,9 @@ func (s *Storage) UpdateCategory(category *model.Category) error {
 	)
 
 	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			return fmt.Errorf("%w: %q", ErrCategoryAlreadyExists, category.Title)
+		}
 		return fmt.Errorf(`store: unable to update category: %v`, err)
 	}
 

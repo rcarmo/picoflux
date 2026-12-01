@@ -11,17 +11,13 @@ import (
 )
 
 func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
-	user, err := h.store.UserByID(request.UserID(r))
-	if err != nil {
-		response.HTMLServerError(w, r, err)
-		return
+	if session := request.WebSession(r); session != nil {
+		if err := h.store.RemoveUserWebSession(request.UserID(r), session.ID); err != nil {
+			response.HTMLServerError(w, r, err)
+			return
+		}
 	}
 
-	if s := request.WebSession(r); s != nil {
-		s.ClearUser()
-		s.SetLanguage(user.Language)
-		s.SetTheme(user.Theme)
-	}
-
+	expireSessionCookie(w)
 	response.HTMLRedirect(w, r, h.routePath("/"))
 }

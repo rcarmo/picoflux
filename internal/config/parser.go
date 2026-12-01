@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/url"
 	"os"
 	"strconv"
@@ -199,16 +200,32 @@ func (cp *configParser) parseLine(key, value string) error {
 		field.parsedInt64Value = ParsedInt64Value(value, field.parsedInt64Value)
 		field.rawValue = value
 	case secondType:
-		field.parsedDuration = parseDurationValue(value, time.Second, field.parsedDuration)
+		parsedValue, err := checkedDurationValue(value, time.Second, field.parsedDuration)
+		if err != nil {
+			return fmt.Errorf("invalid duration value for key %s: %v", key, err)
+		}
+		field.parsedDuration = parsedValue
 		field.rawValue = value
 	case minuteType:
-		field.parsedDuration = parseDurationValue(value, time.Minute, field.parsedDuration)
+		parsedValue, err := checkedDurationValue(value, time.Minute, field.parsedDuration)
+		if err != nil {
+			return fmt.Errorf("invalid duration value for key %s: %v", key, err)
+		}
+		field.parsedDuration = parsedValue
 		field.rawValue = value
 	case hourType:
-		field.parsedDuration = parseDurationValue(value, time.Hour, field.parsedDuration)
+		parsedValue, err := checkedDurationValue(value, time.Hour, field.parsedDuration)
+		if err != nil {
+			return fmt.Errorf("invalid duration value for key %s: %v", key, err)
+		}
+		field.parsedDuration = parsedValue
 		field.rawValue = value
 	case dayType:
-		field.parsedDuration = parseDurationValue(value, time.Hour*24, field.parsedDuration)
+		parsedValue, err := checkedRetentionDaysValue(key, value, field.parsedDuration)
+		if err != nil {
+			return fmt.Errorf("invalid duration value for key %s: %v", key, err)
+		}
+		field.parsedDuration = parsedValue
 		field.rawValue = value
 	case urlType:
 		parsedURL, err := parseURLValue(value, field.parsedURLValue)
@@ -308,17 +325,37 @@ func parseStringListValue(value string, fallback []string) []string {
 	return strList
 }
 
-func parseDurationValue(value string, unit time.Duration, fallback time.Duration) time.Duration {
-	if value == "" {
-		return fallback
+func checkedRetentionDaysValue(key, value string, fallback time.Duration) (time.Duration, error) {
+	if value == "-1" && (key == "CLEANUP_ARCHIVE_READ_DAYS" || key == "CLEANUP_ARCHIVE_UNREAD_DAYS") {
+		return -1, nil
 	}
+	return checkedDurationValue(value, 24*time.Hour, fallback)
+}
 
-	v, err := strconv.Atoi(value)
+func parseDurationValue(value string, unit time.Duration, fallback time.Duration) time.Duration {
+	parsed, err := checkedDurationValue(value, unit, fallback)
 	if err != nil {
 		return fallback
 	}
+	return parsed
+}
 
-	return time.Duration(v) * unit
+func checkedDurationValue(value string, unit time.Duration, fallback time.Duration) (time.Duration, error) {
+	if value == "" {
+		return fallback, nil
+	}
+
+	v, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return 0, errors.New("value must be an integer")
+	}
+	if v < 0 {
+		return 0, errors.New("value must not be negative")
+	}
+	if unit <= 0 || v > math.MaxInt64/int64(unit) {
+		return 0, errors.New("duration is too large")
+	}
+	return time.Duration(v) * unit, nil
 }
 
 func parseURLValue(value string, fallback *url.URL) (*url.URL, error) {

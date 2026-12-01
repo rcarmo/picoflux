@@ -46,29 +46,30 @@ func (h *handler) showChooseSubscriptionPage(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	scopedForm := scopeSubscriptionCredentials(subscriptionForm, subscriptionForm.URL, false)
 	feed, localizedError := feedHandler.CreateFeed(h.store, user.ID, &model.FeedCreationRequest{
-		CategoryID:                  subscriptionForm.CategoryID,
-		FeedURL:                     subscriptionForm.URL,
-		Crawler:                     subscriptionForm.Crawler,
-		IgnoreEntryUpdates:          subscriptionForm.IgnoreEntryUpdates,
-		AllowSelfSignedCertificates: subscriptionForm.AllowSelfSignedCertificates,
-		UserAgent:                   subscriptionForm.UserAgent,
-		Cookie:                      subscriptionForm.Cookie,
-		Username:                    subscriptionForm.Username,
-		Password:                    subscriptionForm.Password,
-		ScraperRules:                subscriptionForm.ScraperRules,
-		RewriteRules:                subscriptionForm.RewriteRules,
-		UrlRewriteRules:             subscriptionForm.UrlRewriteRules,
-		BlocklistRules:              subscriptionForm.BlocklistRules,
-		KeeplistRules:               subscriptionForm.KeeplistRules,
-		KeepFilterEntryRules:        subscriptionForm.KeepFilterEntryRules,
-		BlockFilterEntryRules:       subscriptionForm.BlockFilterEntryRules,
-		FetchViaProxy:               subscriptionForm.FetchViaProxy,
-		DisableHTTP2:                subscriptionForm.DisableHTTP2,
-		ProxyURL:                    subscriptionForm.ProxyURL,
+		CategoryID:                  scopedForm.CategoryID,
+		FeedURL:                     scopedForm.URL,
+		Crawler:                     scopedForm.Crawler,
+		IgnoreEntryUpdates:          scopedForm.IgnoreEntryUpdates,
+		AllowSelfSignedCertificates: scopedForm.AllowSelfSignedCertificates,
+		UserAgent:                   scopedForm.UserAgent,
+		Cookie:                      scopedForm.Cookie,
+		Username:                    scopedForm.Username,
+		Password:                    scopedForm.Password,
+		ScraperRules:                scopedForm.ScraperRules,
+		RewriteRules:                scopedForm.RewriteRules,
+		UrlRewriteRules:             scopedForm.UrlRewriteRules,
+		BlocklistRules:              scopedForm.BlocklistRules,
+		KeeplistRules:               scopedForm.KeeplistRules,
+		KeepFilterEntryRules:        scopedForm.KeepFilterEntryRules,
+		BlockFilterEntryRules:       scopedForm.BlockFilterEntryRules,
+		FetchViaProxy:               scopedForm.FetchViaProxy,
+		DisableHTTP2:                scopedForm.DisableHTTP2,
+		ProxyURL:                    scopedForm.ProxyURL,
 	})
 	if localizedError != nil {
-		view.Set("form", subscriptionForm)
+		view.Set("form", scopedForm)
 		view.Set("errorMessage", localizedError.Translate(user.Language))
 		response.HTML(w, r, view.Render("add_subscription"))
 		return

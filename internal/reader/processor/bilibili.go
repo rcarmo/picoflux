@@ -4,6 +4,7 @@
 package processor // import "miniflux.app/v2/internal/reader/processor"
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"miniflux.app/v2/internal/model"
 	"miniflux.app/v2/internal/proxyrotator"
 	"miniflux.app/v2/internal/reader/fetcher"
+	"miniflux.app/v2/internal/urllib"
 )
 
 var (
@@ -31,7 +33,7 @@ func shouldFetchBilibiliWatchTime(entry *model.Entry) bool {
 func extractBilibiliVideoID(websiteURL string) (string, string, error) {
 	matches := bilibiliVideoIdRegex.FindStringSubmatch(websiteURL)
 	if matches == nil {
-		return "", "", fmt.Errorf("no video ID found in URL: %s", websiteURL)
+		return "", "", fmt.Errorf("no video ID found in URL: %s", urllib.RedactedURL(websiteURL))
 	}
 	if matches[1] != "" {
 		return "aid", matches[1], nil
@@ -39,11 +41,16 @@ func extractBilibiliVideoID(websiteURL string) (string, string, error) {
 	if matches[2] != "" {
 		return "bvid", matches[2], nil
 	}
-	return "", "", fmt.Errorf("unexpected regex match result for URL: %s", websiteURL)
+	return "", "", fmt.Errorf("unexpected regex match result for URL: %s", urllib.RedactedURL(websiteURL))
 }
 
 func fetchBilibiliWatchTime(websiteURL string) (int, error) {
+	return fetchBilibiliWatchTimeContext(context.Background(), websiteURL)
+}
+
+func fetchBilibiliWatchTimeContext(ctx context.Context, websiteURL string) (int, error) {
 	requestBuilder := fetcher.NewRequestBuilder().
+		WithContext(ctx).
 		WithTimeout(config.Opts.HTTPClientTimeout()).
 		WithProxyRotator(proxyrotator.ProxyRotatorInstance)
 
@@ -58,8 +65,8 @@ func fetchBilibiliWatchTime(websiteURL string) (int, error) {
 
 	if localizedError := responseHandler.LocalizedError(); localizedError != nil {
 		slog.Warn("Unable to fetch Bilibili API",
-			slog.String("website_url", websiteURL),
-			slog.String("api_url", bilibiliApiURL),
+			slog.String("website_url", urllib.RedactedURL(websiteURL)),
+			slog.String("api_url", urllib.RedactedURL(bilibiliApiURL)),
 			slog.Any("error", localizedError.Error()))
 		return 0, localizedError.Error()
 	}

@@ -5,7 +5,7 @@ ARG BUILDPLATFORM=linux/amd64
 # Build on the native BuildKit host architecture and cross-compile the pure-Go
 # picoflux binary for the requested target. No target binary is executed here,
 # so multi-arch builds do not need QEMU.
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.1-alpine3.24 AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.4-alpine3.24 AS build
 
 ARG TARGETOS
 ARG TARGETARCH

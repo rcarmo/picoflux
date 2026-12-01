@@ -17,24 +17,20 @@ permissions:
 
 jobs:
   build:
-    name: Build ${{ matrix.goos }}/${{ matrix.goarch }} on ${{ matrix.runner }}
+    name: Build ${{ matrix.target }} on ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - goos: linux
-            goarch: amd64     # Intel / AMD 64-bit
+          - target: linux-amd64
             runner: ubuntu-24.04
-          - goos: linux
-            goarch: arm64     # ARM64 (aarch64) — native ARM runner
+          - target: linux-arm64
             runner: ubuntu-24.04-arm
-          - goos: darwin
-            goarch: amd64     # Intel macOS
+          - target: darwin-amd64
             runner: macos-15-intel
-          - goos: darwin
-            goarch: arm64     # Apple Silicon (ARM64) — native ARM runner
-            runner: macos-14
+          - target: darwin-arm64
+            runner: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,39 +40,26 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.4'
           cache: true
 
-      - name: Build binary
+      - name: Build binary with Make target
         env:
-          CGO_ENABLED: '0'
-          GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
+          RELEASE_TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          VERSION="$(git describe --tags --always --dirty)"
-          OUT="picoflux-${GOOS}-${GOARCH}"
-          echo "Building ${OUT} (version ${VERSION}) natively on ${{ matrix.runner }}"
-          go build \
-            -trimpath \
-            -ldflags "-s -w -X 'miniflux.app/v2/internal/version.Version=${VERSION}'" \
-            -o "${OUT}" .
-          # Checksums: Linux runners have sha256sum, macOS runners have shasum.
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "${OUT}" > "${OUT}.sha256"
-          else
-            shasum -a 256 "${OUT}" > "${OUT}.sha256"
-          fi
-          file "${OUT}"
+          echo "Building ${RELEASE_TARGET} with the audited Makefile target"
+          make "${RELEASE_TARGET}"
+          file "picoflux-${RELEASE_TARGET}"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           retention-days: 7
-          name: picoflux-${{ matrix.goos }}-${{ matrix.goarch }}
+          name: picoflux-${{ matrix.target }}
           path: |
-            picoflux-${{ matrix.goos }}-${{ matrix.goarch }}
-            picoflux-${{ matrix.goos }}-${{ matrix.goarch }}.sha256
+            picoflux-${{ matrix.target }}
+            picoflux-${{ matrix.target }}.sha256
           if-no-files-found: error
 
   release:
