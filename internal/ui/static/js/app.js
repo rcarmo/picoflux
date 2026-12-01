@@ -1012,16 +1012,13 @@ function handleStarAction(element) {
 
     const originalChildNodes = setButtonToLoadingState(buttonElement);
     sendPOSTRequest(buttonElement.dataset.starUrl)
-        .then((response) => parsePOSTResponse(response, (data) => data === "OK"))
-        .then(() => {
-            const currentState = buttonElement.dataset.value;
-            const isStarred = currentState === "star";
-            const newStarStatus = isStarred ? "unstar" : "star";
-
-            setStarredButtonState(buttonElement, newStarStatus);
+        .then((response) => parsePOSTResponse(response, (data) => typeof data?.starred === "boolean"))
+        .then(({ starred }) => {
+            const newState = starred ? "star" : "unstar";
+            setStarredButtonState(buttonElement, newState);
 
             if (isEntryView()) {
-                showToastNotification(currentState, buttonElement.dataset[isStarred ? "toastUnstar" : "toastStar"]);
+                showToastNotification(newState, buttonElement.dataset[starred ? "toastStar" : "toastUnstar"]);
             }
         })
         .catch((error) => {
