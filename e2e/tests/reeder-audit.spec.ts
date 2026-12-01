@@ -453,6 +453,111 @@ test.describe("audit regressions", () => {
     assertCSP();
   });
 
+  test("acknowledged article mutations patch retained list membership", async ({ page }) => {
+    await setup(page);
+    await page.goto("/entries/all");
+    const id = await entryID(page);
+    if (await serverListContains(page, "/starred", id)) {
+      await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
+    }
+    await page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-inner`).click();
+    const star = page.locator("form[action*='/entry/star/'] button");
+    await star.click();
+    await expect(star).toHaveAttribute("aria-label", /Unstar/i);
+    await page.goBack();
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+
+    await page.goto("/starred");
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"]`)).toHaveCount(1);
+    await page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-inner`).click();
+    await page.locator("form[action*='/entry/star/'] button").click();
+    await page.goBack();
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"]`)).toHaveCount(0);
+  });
+
+  test("retained list picks up a real feed refresh insertion", async ({ page }) => {
+    await login(page); await setTheme(page);
+    await subscribe(page, "refresh.xml");
+    const source = page.locator(`.rc-source-list .rc-src[href*='/feed/']`).filter({hasText:"Refresh Feed"}).first();
+    const href = await source.getAttribute("href");
+    expect(href).toBeTruthy();
+    const allHref = href!.replace("/entries", "/entries/all");
+    await page.goto(allHref);
+    const ids = await page.locator(".rc-row").evaluateAll(rows => rows.map(row => Number((row as HTMLElement).dataset.entryId)).filter(Boolean));
+    if (ids.length) expect((await page.request.post("/entry/status", {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{entry_ids:ids, status:"unread"}})).ok()).toBeTruthy();
+    await page.goto(href!);
+    await page.locator(".rc-row-inner").first().click();
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+    const refresh = page.waitForResponse(response => response.url().endsWith("/refresh") && response.request().method() === "POST");
+    await page.keyboard.press("R");
+    expect([200, 301, 302, 303]).toContain((await refresh).status());
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+    await page.goBack();
+    await expect(page.locator(".rc-row-title").filter({hasText:"Inserted by refresh"})).toHaveCount(1);
+  });
+
+  test("second page mutation revalidates a retained list on Back", async ({ page, context }) => {
+    await setup(page);
+    await page.goto("/entries/all");
+    const id = await entryID(page);
+    await page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-inner`).click();
+    const other = await context.newPage();
+    await other.goto("/entries/all");
+    const response = await other.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await other.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
+    expect(await response.json()).toEqual({starred:true});
+    await page.goBack();
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+    await other.close();
+  });
+
+  for (const trigger of ["shortcut", "button"] as const) {
+    test(`mark all ${trigger} replaces an article URL with fresh list content`, async ({ page }) => {
+      await setup(page);
+      await page.goto("/unread");
+      await page.evaluate(() => localStorage.setItem("picoflux:reeder:settings", JSON.stringify({askBefore:false,openNext:false})));
+      await page.reload();
+      await page.locator(".rc-row-inner").first().click();
+      await expect(page).toHaveURL(/\/unread\/entry\/\d+$/);
+      if (trigger === "shortcut") await page.keyboard.press("a");
+      else await page.locator(".rc-list form[action$='mark-all-as-read']").evaluate((form: HTMLFormElement) => form.requestSubmit());
+      await expect(page).toHaveURL("/unread");
+      await expect(page.locator(".rc")).toHaveAttribute("data-view", "list");
+      await expect(page.locator(".rc-row")).toHaveCount(0);
+      const fresh = await page.request.get("/unread");
+      expect(await fresh.text()).not.toContain('class="rc-row');
+      await page.goBack();
+      await expect(page).toHaveURL("/unread");
+      await expect(page.locator(".rc-row")).toHaveCount(0);
+    });
+  }
+
+  test("preferred layouts resolve to gap-free viewport geometry", async ({ page }) => {
+    test.skip(test.info().project.name !== "ipad-land-light", "matrix uses one desktop Chromium context");
+    await setup(page);
+    const widths = [390, 834, 1180];
+    const preferences = ["auto", "single", "regular", "full"] as const;
+    for (const width of widths) for (const preference of preferences) {
+      const expected = preference === "single" || width < 700 ? "single" : preference === "full" && width < 1100 ? "regular" : preference === "auto" ? width >= 1100 ? "full" : width >= 700 ? "regular" : "single" : preference;
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(layout => localStorage.setItem("picoflux:reeder:settings", JSON.stringify({layout})), preference);
+      for (const view of ["list", "article"] as const) {
+        await page.goto(view === "list" ? "/entries/all" : `/entries/all/entry/${await entryID(page)}`);
+        await expect(page.locator(".rc")).toHaveAttribute("data-effective-layout", expected);
+        const geometry = await page.evaluate(y => [...document.querySelectorAll<HTMLElement>(".rc-pane.rc-pane-active")].map(pane => {
+          const box = pane.getBoundingClientRect();
+          const hit = document.elementFromPoint(Math.max(1, Math.min(innerWidth - 1, box.x + box.width / 2)), y)?.closest<HTMLElement>(".rc-pane");
+          return {name:pane.dataset.pane, left:box.left, right:box.right, hit:hit?.dataset.pane};
+        }).sort((a,b) => a.left - b.left), 240);
+        expect(geometry[0]?.left).toBeCloseTo(0, 0);
+        expect(geometry.at(-1)?.right).toBeCloseTo(width, 0);
+        for (let index = 0; index < geometry.length; index++) {
+          expect(geometry[index].hit).toBe(geometry[index].name);
+          if (index) expect(geometry[index].left).toBeCloseTo(geometry[index - 1].right, 0);
+        }
+      }
+    }
+  });
+
   test("pull refresh uses one request while ordinary scroll does not", async ({ page }) => {
     test.skip(!test.info().project.use.hasTouch, "real touch requires a touch project");
     await setup(page);

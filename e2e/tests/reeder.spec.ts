@@ -91,7 +91,8 @@ test("settings persist and mark-read mutation survives history", async ({ page }
   const statusButton = page.locator("[data-pane=article] form[action='/entry/status'] button");
   if (await statusButton.getAttribute("aria-label") === "Mark as read") await statusButton.evaluate((button: HTMLButtonElement) => button.click());
   await page.goBack();
-  await expect(page.locator(`.rc-row[data-entry-id="${openedID}"]`)).toHaveCount(0);
+  await expect(page.locator(`.rc-row[data-entry-id="${openedID}"]`)).toHaveCount(1);
+  await expect(page.locator(`.rc-row[data-entry-id="${openedID}"]`)).toHaveClass(/read/);
   expect(before).toBeDefined();
   await assertClean();
 });
