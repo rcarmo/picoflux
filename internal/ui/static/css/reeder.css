@@ -1544,3 +1544,55 @@ body > main.rc {
     .rc:has(.rc-main) .rc-sidebar { display: block; visibility: visible; }
     .rc:has(.rc-main) .rc-article { left: var(--rc-sidebar-w); width: calc(100% - var(--rc-sidebar-w)); transform: none; }
 }
+
+/* S6 device preferences */
+.rc-settings-sheet { width: min(460px, calc(100% - 24px)); padding: 18px; }
+.rc-settings-sheet h2 { margin: 12px 8px 8px; color: var(--rc-meta-foreground); font-size: 13px; text-transform: uppercase; letter-spacing: .03em; }
+.rc-settings-sheet .rc-group { border-radius: 12px; overflow: hidden; background: color-mix(in srgb, var(--rc-sheet-bg) 70%, var(--rc-bg)); }
+.rc-opt { display: flex; min-height: 46px; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--rc-hairline); color: var(--rc-title); }
+.rc-opt:last-child { border-bottom: 0; }
+.rc-opt > span { flex: 1; }
+.rc-opt select, .rc-opt input[type="range"] { width: auto; min-width: 0; margin: 0; }
+.rc-opt input[type="checkbox"] { width: 40px; height: 24px; accent-color: var(--rc-accent); }
+.rc-more { display: block; width: 100%; padding: 12px; border: 0; background: transparent; color: var(--rc-interaction); font: inherit; text-align: center; text-decoration: none; }
+.rc-keys { padding: 20px; }
+.rc-keys dl { display: grid; gap: 8px; }
+.rc-keys dl div { padding-bottom: 6px; border-bottom: 1px solid var(--rc-hairline); }
+
+:root[data-layout-pref="full"] .rc-sidebar { left: 0; width: var(--rc-sidebar-w); transform: none; visibility: visible; }
+:root[data-layout-pref="full"] .rc-list { left: var(--rc-sidebar-w); width: var(--rc-list-w); transform: none; visibility: visible; }
+:root[data-layout-pref="full"] .rc-article { left: calc(var(--rc-sidebar-w) + var(--rc-list-w)); right: 0; width: auto; transform: none; visibility: visible; }
+:root[data-layout-pref="regular"] .rc-sidebar { left: 0; width: 280px; }
+:root[data-layout-pref="regular"] .rc-list { left: 280px; width: calc(100% - 280px); }
+:root[data-layout-pref="single"] .rc-pane { left: 0; width: 100%; }
+:root[data-layout-pref="single"] .rc .rc-sidebar { visibility: hidden; }
+:root[data-layout-pref="single"] .rc[data-view="sources"] .rc-sidebar,
+:root[data-layout-pref="single"] .rc[data-view="list"] .rc-list,
+:root[data-layout-pref="single"] .rc[data-view="article"] .rc-article { visibility: visible; transform: none; }
+:root[data-layout-pref="single"] .rc[data-view="sources"] .rc-list,
+:root[data-layout-pref="single"] .rc[data-view="sources"] .rc-article,
+:root[data-layout-pref="single"] .rc[data-view="list"] .rc-article,
+:root[data-layout-pref="single"] .rc[data-view="article"] .rc-list { visibility: hidden; }
+
+:root[data-sel-style="classic"] .rc-row,
+:root[data-sel-style="classic"] .rc-row-inner { margin: 0; border-radius: 0; }
+:root[data-thumbs="off"] .rc-thumb { display: none; }
+:root[data-thumbs="small"] .rc-thumb { width: 48px; height: 48px; }
+:root[data-thumbs="large"] .rc-thumb { width: 96px; height: 96px; }
+:root[data-favicons="off"] .rc-fav { visibility: hidden; }
+:root[data-grayscale-favicons="on"] .rc-fav { filter: grayscale(1); opacity: .8; }
+:root[data-excerpt="off"] .rc-row-excerpt { display: none; }
+:root[data-dim-read="off"] .rc-row.read .rc-row-title,
+:root[data-dim-read="off"] .rc-row.read .rc-row-excerpt,
+:root[data-dim-read="off"] .rc-row.read .rc-row-src { color: var(--rc-title); }
+:root[data-group="off"] .rc-day { display: none; }
+:root[data-markall-pos="right"] .rc-list .rc-bar > .rc-inline-form { order: 9; }
+:root[data-reeder-article-font="serif"] .rc-doc .body { font-family: var(--rc-font-article); }
+:root[data-reeder-article-font="rounded"] .rc-doc .body { font-family: ui-rounded, "SF Pro Rounded", "Nunito", var(--rc-font); }
+:root[data-reeder-article-font="mono"] .rc-doc .body { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+:root[data-justify="on"] .rc-doc .body p { text-align: justify; hyphens: auto; }
+:root[data-colored-links="on"] .rc-doc .body a { color: var(--rc-interaction); }
+
+@media (min-width: 700px) and (max-width: 1099px) {
+    .rc:has(.rc-main) .rc-sidebar { transform: none; left: 0; }
+}

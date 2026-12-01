@@ -35,6 +35,7 @@ func Serve(store *storage.Storage, pool *worker.Pool) http.Handler {
 	mux.HandleFunc("GET /manifest.json", handler.showWebManifest)
 	mux.HandleFunc("GET /reeder/sources", handler.showReederSources)
 	mux.HandleFunc("GET /sources", handler.showReederSourcesPage)
+	mux.HandleFunc("POST /reeder/preferences", handler.updateReederPreferences)
 
 	// New subscription pages.
 	mux.HandleFunc("GET /subscribe", handler.showAddSubscriptionPage)

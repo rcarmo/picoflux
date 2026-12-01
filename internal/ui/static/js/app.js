@@ -1350,6 +1350,7 @@ function initializeWebAuthn() {
  * Initialize keyboard shortcuts for navigation and actions.
  */
 function initializeKeyboardShortcuts() {
+    if (document.querySelector(".rc")) return;
     if (document.querySelector("body[data-disable-keyboard-shortcuts=true]")) return;
 
     const keyboardHandler = new KeyboardHandler();
@@ -1414,6 +1415,7 @@ function initializeKeyboardShortcuts() {
  * Initialize touch handler for mobile devices.
  */
 function initializeTouchHandler() {
+    if (document.querySelector(".rc")) return;
     if ( "ontouchstart" in window || navigator.maxTouchPoints > 0) {
         const touchHandler = new TouchHandler();
         touchHandler.listen();

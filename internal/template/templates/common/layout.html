@@ -32,11 +32,19 @@
     <script nonce="{{ $cspNonce }}">
         (() => {
             let appearance = "auto";
+            let settings = {};
             try {
                 appearance = localStorage.getItem("picoflux:reeder:appearance") || "auto";
+                settings = JSON.parse(localStorage.getItem("picoflux:reeder:settings") || "{}");
             } catch (_) {
                 // Storage can be unavailable in private or locked-down browsing contexts.
             }
+            const layout = ["auto", "full", "regular", "single"].includes(settings.layout) ? settings.layout : "auto";
+            const thumbs = ["off", "small", "medium", "large"].includes(settings.thumbs) ? settings.thumbs : "medium";
+            const scale = Number(settings.scale || 1);
+            document.documentElement.dataset.layoutPref = layout;
+            document.documentElement.dataset.thumbs = thumbs;
+            document.documentElement.style.setProperty("--rc-scale", String(Number.isFinite(scale) ? scale : 1));
             const allowed = appearance === "light" || appearance === "dark" || appearance === "black";
             if (allowed) document.documentElement.dataset.appearance = appearance;
             if (allowed) {
@@ -77,6 +85,7 @@
         {{ if not .user.KeyboardShortcuts }}data-disable-keyboard-shortcuts="true"{{ end }}
         data-mark-as-read-on-view="{{ if .user.MarkReadOnView }}true{{ else }}false{{ end }}"
         data-has-save-entry="{{ if .hasSaveEntry }}true{{ else }}false{{ end }}"
+        data-entry-swipe="{{ if .user.EntrySwipe }}true{{ else }}false{{ end }}"
     {{ end }}>
 
     {{ if eq .theme "reeder" }}

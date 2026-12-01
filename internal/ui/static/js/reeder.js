@@ -50,7 +50,7 @@
     function snapshot(url = renderedURL) {
         saveScroll(url);
         const panes = {};
-        for (const name of paneNames) panes[name] = pane(name)?.outerHTML || "";
+        for (const name of paneNames) { const clone = pane(name)?.cloneNode(true); if (!clone) { panes[name]=""; continue; } clone.querySelectorAll("[style]").forEach(el => el.removeAttribute("style")); clone.querySelectorAll(".rc-scrim,.rc-sheet,.rc-lightbox,.rc-toast,.rc-pull-indicator,.rc-focus-toggle,.rc-swipe").forEach(el => el.remove()); panes[name] = clone.outerHTML; }
         paneCache.set(url, {title: document.title, view: root.dataset.view, panes});
         paneCache.delete(url);
         paneCache.set(url, {title: document.title, view: root.dataset.view, panes});
@@ -114,6 +114,7 @@
     }
 
     async function navigate(url, mode = "push") {
+        window.dispatchEvent(new CustomEvent("picoflux:reeder:before-navigate"));
         const target = new URL(url, location.href);
         if (target.origin !== location.origin) return location.assign(target.href);
         try {
@@ -191,7 +192,8 @@
             paneCache.clear();
             refreshSources();
         } catch (error) {
-            if (error.name !== "AbortError") location.assign(form.action);
+            if (error.name !== "AbortError") console.error("Reeder action failed", error);
+            window.dispatchEvent(new CustomEvent("picoflux:reeder:toast", {detail: error.message}));
         }
     }
 
@@ -225,6 +227,8 @@
     window.picofluxReederNavigate = navigate;
     window.addEventListener("picoflux:reeder:navigate", event => navigate(event.detail));
     window.addEventListener("picoflux:reeder:refresh-sources", refreshSources);
+    window.addEventListener("picoflux:reeder:invalidate-cache", () => paneCache.clear());
+    window.addEventListener("picoflux:reeder:toast", event => console.error(event.detail));
     history.replaceState({reeder: true}, "", currentURL());
     document.addEventListener("visibilitychange", () => { if (document.hidden) saveScroll(); });
     window.addEventListener("pagehide", () => saveScroll());
@@ -238,7 +242,7 @@
     const settingsKey = "picoflux:reeder:settings";
     const defaults = {
         swipeRight: "read", swipeLeft: "star", pullMarkAll: true, pullNav: true,
-        askBefore: true, openNext: true, markOnScroll: false, focus: false,
+        appearance: "auto", layout: "auto", selStyle: "modern", grayFav: false, systemSize: false, size: "L", scale: 1, thumbs: "medium", favicons: true, excerpt: true, dimRead: true, group: true, swipeRight: "read", swipeLeft: "star", pullMarkAll: true, pullNav: true, askBefore: true, openNext: true, markAllPos: "left", markOnScroll: false, focus: false, articleFont: "system", justify: false, coloredLinks: false,
     };
     let settings;
     try { settings = {...defaults, ...JSON.parse(localStorage.getItem(settingsKey) || "{}")}; }
@@ -268,8 +272,10 @@
         clearTimeout(toastTimer); toastTimer = setTimeout(() => hud.classList.remove("show"), 1300);
     }
 
+    const basePath = () => document.body.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
     async function postJSON(url, body) {
-        const response = await fetch(url, {method:"POST", credentials:"same-origin", headers:{"X-Csrf-Token":csrf(),"Content-Type":"application/json"}, body:JSON.stringify(body)});
+        const endpoint = url.startsWith("/") ? basePath() + url : url;
+        const response = await fetch(endpoint, {method:"POST", credentials:"same-origin", headers:{"X-Csrf-Token":csrf(),"Content-Type":"application/json"}, body:JSON.stringify(body)});
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.headers.get("content-type")?.includes("json") ? response.json() : null;
     }
@@ -327,6 +333,104 @@
         }
     }
 
+    const sizes = {S:.88, M:.94, L:1, XL:1.06, XXL:1.14};
+    const appearanceValues = new Set(["auto","light","dark","black"]);
+
+    function applySettings() {
+        const html = document.documentElement;
+        const appearance = appearanceValues.has(settings.appearance) ? settings.appearance : "auto";
+        if (appearance === "auto") delete html.dataset.appearance; else html.dataset.appearance = appearance;
+        html.dataset.layoutPref = settings.layout || "auto";
+        html.dataset.thumbs = settings.thumbs || "medium";
+        html.dataset.selStyle = settings.selStyle || "modern";
+        html.dataset.favicons = settings.favicons ? "on" : "off";
+        html.dataset.grayscaleFavicons = settings.grayFav ? "on" : "off";
+        html.dataset.excerpt = settings.excerpt ? "on" : "off";
+        html.dataset.dimRead = settings.dimRead ? "on" : "off";
+        html.dataset.group = settings.group ? "on" : "off";
+        html.dataset.markallPos = settings.markAllPos || "left";
+        html.dataset.reederArticleFont = settings.articleFont || "system";
+        html.dataset.justify = settings.justify ? "on" : "off";
+        html.dataset.coloredLinks = settings.coloredLinks ? "on" : "off";
+        settings.scale = settings.systemSize ? 1 : (sizes[settings.size] || 1);
+        html.style.setProperty("--rc-scale", String(settings.scale));
+        const dark = appearance === "dark" || appearance === "black" || (appearance === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.querySelectorAll('meta[name="theme-color"]').forEach(meta => { meta.content = dark ? (appearance === "black" ? "#000000" : "#1e1e1e") : "#f7f6f4"; });
+        saveSettings();
+        applyFocus(); addFocusButton();
+    }
+
+    function control(label, content) {
+        const row = document.createElement("label"); row.className = "rc-opt";
+        const text = document.createElement("span"); text.textContent = label; row.append(text, content); return row;
+    }
+    function selectControl(label, key, options) {
+        const select = document.createElement("select"); select.setAttribute("aria-label", label);
+        for (const [value,name] of options) { const option = document.createElement("option"); option.value=value;option.textContent=name;select.append(option); }
+        select.value = String(settings[key] ?? ""); select.addEventListener("change", () => { settings[key]=select.value; applySettings(); });
+        return control(label, select);
+    }
+    function toggleControl(label, key) {
+        const input=document.createElement("input");input.type="checkbox";input.checked=Boolean(settings[key]);input.setAttribute("aria-label",label);input.addEventListener("change",()=>{settings[key]=input.checked;applySettings();if(key==="markOnScroll")observeReadOnScroll();});
+        return control(label,input);
+    }
+
+    async function updateServerPreferences(payload) {
+        const body=new URLSearchParams({csrf:csrf(),...payload});
+        const response=await fetch(basePath()+"/reeder/preferences",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded","X-Csrf-Token":csrf()},body});
+        if(!response.ok)throw Error(`HTTP ${response.status}`);
+        return response.json();
+    }
+
+    function showListSettings() {
+        const sheet=openOverlay("dialog");sheet.classList.add("rc-settings-sheet");sheet.setAttribute("aria-modal","true");
+        const heading=document.createElement("h2");heading.textContent="Display";sheet.append(heading);
+        const fields=[
+            selectControl("List selection style","selStyle",[["modern","Modern"],["classic","Classic"]]),
+            selectControl("Preferred layout","layout",[["auto","Automatic"],["full","Full"],["regular","Regular"],["single","Single"]]),
+            selectControl("Theme","appearance",[["auto","Automatic Light/Dark"],["light","Light"],["dark","Dark"],["black","Black"]]),
+            toggleControl("Grayscale favicons","grayFav"),toggleControl("Use system font size","systemSize"),
+            selectControl("Size","size",[["S","S"],["M","M"],["L","L"],["XL","XL"],["XXL","XXL"]]),
+            selectControl("Image previews","thumbs",[["off","Off"],["small","Small"],["medium","Medium"],["large","Large"]]),
+            toggleControl("Display favicons","favicons"),toggleControl("Text preview","excerpt"),toggleControl("Dim read articles","dimRead"),toggleControl("Group by date","group"),
+        ];
+        const group=document.createElement("div");group.className="rc-group";group.append(...fields);sheet.append(group);
+        const gestures=document.createElement("h2");gestures.textContent="Gestures";sheet.append(gestures);
+        const gestureGroup=document.createElement("div");gestureGroup.className="rc-group";gestureGroup.append(
+            selectControl("Swipe right","swipeRight",[["read","Toggle read"],["star","Toggle star"],["save","Read later"],["open","Open in browser"],["none","None"]]),
+            selectControl("Swipe left","swipeLeft",[["read","Toggle read"],["star","Toggle star"],["save","Read later"],["open","Open in browser"],["none","None"]]),
+            toggleControl("Pull up to mark all as read","pullMarkAll"),toggleControl("Pull to next/previous","pullNav"),toggleControl("Mark as read on scroll","markOnScroll")
+        );sheet.append(gestureGroup);
+        const mark=document.createElement("h2");mark.textContent="Mark all as read";sheet.append(mark);
+        const markGroup=document.createElement("div");markGroup.className="rc-group";markGroup.append(toggleControl("Ask before","askBefore"),toggleControl("Open next feed after read all","openNext"),selectControl("Button position","markAllPos",[["left","Left"],["right","Right"]]));sheet.append(markGroup);
+        const server=document.createElement("h2");server.textContent="Server preferences";sheet.append(server);
+        const sort=selectControl("Sort unread items","entryDirection",[["desc","Newest first"],["asc","Oldest first"]]);
+        sort.querySelector("select").addEventListener("change",e=>updateServerPreferences({entry_direction:e.target.value}).then(()=>toast("Sort saved"),err=>toast(err.message)));
+        const markView=toggleControl("Mark article as read on open","markReadOnView");markView.querySelector("input").addEventListener("change",e=>updateServerPreferences({mark_read_on_view:e.target.checked?"on":"off"}).then(()=>toast("Reading saved"),err=>toast(err.message)));
+        const serverGroup=document.createElement("div");serverGroup.className="rc-group";serverGroup.append(sort,markView);sheet.append(serverGroup);
+        const more=document.createElement("a");more.href="/settings";more.className="rc-more";more.textContent="More…";sheet.append(more);
+        sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));requestAnimationFrame(()=>sheet.querySelector("select,input,a")?.focus());
+    }
+
+    async function shareEntryLink(sheet) {
+        const title=document.querySelector(".rc-doc h1")?.textContent?.trim()||document.title;
+        const url=location.href;
+        if(navigator.share) await navigator.share({title,url}); else await navigator.clipboard.writeText(url);
+        closeOverlay();toast("Shared");
+    }
+
+    function showArticleSettings() {
+        const sheet=openOverlay("dialog");sheet.classList.add("rc-settings-sheet");sheet.setAttribute("aria-modal","true");
+        const heading=document.createElement("h2");heading.textContent="Article";sheet.append(heading);
+        const group=document.createElement("div");group.className="rc-group";group.append(
+            selectControl("Font","articleFont",[["system","System"],["serif","Serif"],["rounded","Rounded"],["mono","Monospace"]]),
+            selectControl("Size","size",[["S","S"],["M","M"],["L","L"],["XL","XL"],["XXL","XXL"]]),
+            toggleControl("Justify text","justify"),toggleControl("Coloured links","coloredLinks")
+        );sheet.append(group);
+        for(const [label,fn] of [["Open in Browser",()=>open(document.querySelector(".rc-doc h1 a")?.href||location.href,"_blank","noopener")],["Copy Link",async()=>{await navigator.clipboard.writeText(location.href);toast("Link copied");}],["Fetch Original Content",()=>document.querySelector("form[action*='/entry/download/']")?.requestSubmit()],["Share…",shareEntryLink]]){const b=document.createElement("button");b.type="button";b.className="rc-more";b.textContent=label;b.onclick=async()=>{closeOverlay();await fn(sheet)};sheet.append(b)}
+        sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));requestAnimationFrame(()=>sheet.querySelector("select,input,button")?.focus());
+    }
+
     function openOverlay(role = "menu") {
         closeOverlay();
         lastFocus = document.activeElement;
@@ -346,7 +450,7 @@
     }
 
     function trapSheetKey(event, sheet) {
-        const items = [...sheet.querySelectorAll('[role="menuitem"],button,a')].filter(el => !el.disabled);
+        const items = [...sheet.querySelectorAll('[role="menuitem"],button,a,input,select,textarea')].filter(el => !el.disabled);
         if (!items.length) return;
         if (event.key === "Escape") { event.preventDefault(); closeOverlay(); return; }
         let index = items.indexOf(document.activeElement);
@@ -365,8 +469,8 @@
         const defs = [
             [data.read ? "Mark as Unread" : "Mark as Read", () => batchRead([data.id], !data.read).then(() => toast(data.read ? "Marked as unread" : "Marked as read"))],
             [data.starred ? "Unstar" : "Star", () => toggleStar(row)],
-            ["Mark Above as Read", () => batchRead(rows().slice(0, rows().indexOf(row)).map(r => rowData(r).id)).then(() => toast("Marked above as read"))],
-            ["Mark Below as Read", () => batchRead(rows().slice(rows().indexOf(row) + 1).map(r => rowData(r).id)).then(() => toast("Marked below as read"))],
+            ["Mark Above as Read", () => row.isConnected && batchRead(rows().slice(0, rows().indexOf(row)).map(r => rowData(r).id)).then(() => toast("Marked above as read"))],
+            ["Mark Below as Read", () => row.isConnected && batchRead(rows().slice(rows().indexOf(row) + 1).map(r => rowData(r).id)).then(() => toast("Marked below as read"))],
             ...(canSave ? [["Read Later", () => saveLater(row)]] : []),
             ["Open in Browser", () => window.open(data.url, "_blank", "noopener,noreferrer")],
             ["Copy Link", async () => { await navigator.clipboard.writeText(data.url); toast("Link copied"); }],
@@ -390,6 +494,7 @@
         for (const [label, fn] of [["Mark All as Read", () => { closeOverlay(); form.dataset.confirmed = "1"; form.requestSubmit(); }], ["Cancel", closeOverlay]]) {
             const button = document.createElement("button"); button.type = "button"; button.textContent = label; button.className = label.startsWith("Mark") ? "primary" : ""; button.onclick = fn; sheet.append(button);
         }
+        sheet.addEventListener("keydown",event=>trapSheetKey(event,sheet));
         sheet.querySelector("button")?.focus();
     }
 
@@ -406,7 +511,7 @@
         const box = document.createElement("div"); box.className = "rc-lightbox show"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
         const close = document.createElement("button"); close.type = "button"; close.textContent = "×"; close.setAttribute("aria-label", "Close image"); close.onclick = closeOverlay;
         const clone = image.cloneNode(); clone.className = "rc-lightbox-image"; clone.removeAttribute("loading");
-        box.append(close, clone); document.querySelector(".rc").append(box); close.focus();
+        box.append(close, clone); box.addEventListener("keydown",event=>trapSheetKey(event,box)); document.querySelector(".rc").append(box); close.focus();
     }
 
     function applyFocus() {
@@ -443,7 +548,7 @@
 
     function attachRows(scope = document) {
         scope.querySelectorAll(".rc-row").forEach(row => {
-            if (boundRows.has(row)) return;
+            if (document.body.dataset.entrySwipe === "false" || boundRows.has(row)) return;
             boundRows.add(row);
             const right = settings.swipeRight, left = settings.swipeLeft;
             if (right !== "none") { const behind = document.createElement("span"); behind.className = "rc-swipe left"; behind.dataset.action = right; behind.textContent = right === "read" ? "Read" : right === "star" ? "Star" : right === "save" ? "Later" : "Open"; row.prepend(behind); }
@@ -480,7 +585,8 @@
                 if (armed && background) action(background.dataset.action,row).catch(e => toast(e.message));
                 gesture = null;
             };
-            row.addEventListener("pointerup", finish); row.addEventListener("pointercancel", finish);
+            row.addEventListener("pointerup", finish); row.addEventListener("pointercancel", event => { clearTimeout(longPress); if(gesture?.pointerId===event.pointerId){row.querySelector(".rc-row-inner").style.transform="";row.classList.remove("armed","swiping-right","swiping-left");gesture=null;} });
+            row.addEventListener("dragstart", event => { if (gesture?.moved) event.preventDefault(); });
             row.addEventListener("contextmenu", event => { event.preventDefault(); showRowMenu(row,{x:event.clientX,y:event.clientY}); });
         });
     }
@@ -497,7 +603,7 @@
             if (!gesture) return;
             const dy = event.touches[0].clientY - gesture.y;
             gesture.dy = dy;
-            const valid = (gesture.top && dy > 0) || (gesture.bottom && dy < 0);
+            const valid = (gesture.top && dy > 24) || (gesture.bottom && dy < -24);
             if (!valid) return;
             event.preventDefault();
             const distance = Math.min(100, Math.abs(dy)*.5);
@@ -524,8 +630,7 @@
     }
 
     function navigateNeighbour(direction) {
-        const selector = direction === "previous" ? "[aria-label*='Previous']" : "[aria-label*='Next']";
-        const link = document.querySelector(`[data-pane=article] .rc-top ${selector}`);
+        const link = document.querySelector(`[data-pane=article] .rc-top [data-nav="${direction === "previous" ? "prev" : "next"}"]`);
         if (link) window.picofluxReederNavigate(link.href);
     }
 
@@ -544,13 +649,15 @@
     }
 
     function initializeS5(scope = document) {
-        attachRows(scope); addFocusButton(); applyFocus();
+        applySettings(); attachRows(scope); addFocusButton(); applyFocus();
         attachPull(document.querySelector("[data-pane=list] .rc-scroll"),"list");
         attachPull(document.querySelector("[data-pane=article] .rc-scroll"),"article");
         observeReadOnScroll();
     }
 
     document.addEventListener("click", event => {
+        const listSettingsButton=event.target.closest("[data-reeder-list-settings]");if(listSettingsButton){event.preventDefault();showListSettings();return;}
+        const articleSettingsButton=event.target.closest("[data-reeder-article-settings]");if(articleSettingsButton){event.preventDefault();showArticleSettings();return;}
         if (Date.now() < suppressClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); return; }
         const image=event.target.closest("[data-pane=article] .body img,.rc-hero");if(image){event.preventDefault();lightbox(image);return;}
         const mark=event.target.closest(".rc-list form[action$='mark-all-as-read'] button");if(mark&&settings.askBefore&&!mark.closest("form").dataset.confirmed){event.preventDefault();event.stopImmediatePropagation();confirmMarkAll(mark.closest("form"));return;}
@@ -559,9 +666,48 @@
     document.addEventListener("keydown", event => {
         const overlay=document.querySelector(".rc-sheet,.rc-lightbox");
         if (event.key === "Escape" && overlay) { event.preventDefault(); closeOverlay(); }
+        if ((event.key === "Enter" || event.key === " ") && event.target.matches(".rc-hero")) { event.preventDefault(); lightbox(event.target); }
     });
     document.addEventListener("submit",event=>{const form=event.target;if(form.closest(".rc-list")&&form.action.endsWith("mark-all-as-read")){if(settings.askBefore&&!form.dataset.confirmed){event.preventDefault();event.stopImmediatePropagation();confirmMarkAll(form);}}},true);
+    window.addEventListener("picoflux:reeder:toast",event=>toast(event.detail));
+    window.addEventListener("picoflux:reeder:before-navigate",closeOverlay);
+    window.addEventListener("popstate",closeOverlay);
     window.addEventListener("picoflux:reeder:after-swap",()=>initializeS5(root));
     window.addEventListener("picoflux:reeder:mark-all-complete", openNextSource);
+    function clickSelector(selector) { const el=document.querySelector(selector); if(el) el.click(); }
+    function openKeyboardOverlay() {
+        const sheet=openOverlay("dialog");sheet.classList.add("rc-keys","rc-settings-sheet");sheet.setAttribute("aria-modal","true");
+        const h=document.createElement("h2");h.textContent="Reeder keyboard shortcuts";sheet.append(h);
+        const list=document.createElement("dl");
+        const keys=["J / K / ↑ / ↓ — previous / next item","M — toggle read","S — star","L — read later","A — mark all","G / D — Reader View","I / O / Enter — open article","B / V — original","← / Esc / . — back","→ — forward","Space — scroll article","1 / 2 / 3 or Mod+1..3 — filters","N / P — next / previous source","R / ⇧R — refresh all / scope","U — sources","/ — search","+ — add subscription","? — shortcuts"];
+        for(const label of keys){const div=document.createElement("div");div.textContent=label;list.append(div)}sheet.append(list);sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));sheet.focus();
+    }
+    function navigateFilter(filter) { const selector={starred:".rc-filter a[aria-label*='Star']",unread:".rc-filter a[aria-label*='Unread']",all:".rc-filter a[aria-label*='All']"}[filter];clickSelector(selector); }
+    function currentEntryAction(action) { const row=document.querySelector(".rc-row.selected")||document.querySelector(".rc-row"); if(!row)return; if(action==="read")toggleRead(row);if(action==="star")toggleStar(row);if(action==="save")saveLater(row); }
+    function moveSource(delta) { const sources=[...document.querySelectorAll(".rc-source-list .rc-src")],index=sources.findIndex(x=>x.classList.contains("selected")),target=sources[(index+delta+sources.length)%sources.length];if(target)window.picofluxReederNavigate(target.href); }
+    function readerToggle(){const form=document.querySelector("form[action*='/entry/download/']");if(form)form.requestSubmit()}
+    function isTyping(event){return event.target.closest("input,textarea,select,[contenteditable=true]")}
+    document.addEventListener("keydown",event=>{
+        if(isTyping(event))return;
+        if(document.querySelector(".rc-sheet")&&event.key!=="Escape")return;
+        const key=event.key,mod=event.metaKey||event.ctrlKey;let handled=true;
+        if(mod&&/[123]/.test(key)){navigateFilter({1:"starred",2:"unread",3:"all"}[key]);event.preventDefault();return;}
+        if(mod)return;
+        switch(key){
+        case"j":case"ArrowDown":clickSelector("[data-pane=article] .rc-top a[aria-label*='Next'], .rc-row.selected~.rc-row .rc-row-inner");break;
+        case"k":case"ArrowUp":clickSelector("[data-pane=article] .rc-top a[aria-label*='Previous'], .rc-row:first-child .rc-row-inner");break;
+        case"m":currentEntryAction("read");break;case"s":currentEntryAction("star");break;case"l":currentEntryAction("save");break;
+        case"a":requestMarkAll();break;case"g":case"d":readerToggle();break;
+        case"i":case"o":case"Enter":clickSelector(".rc-row.selected .rc-row-inner, .rc-row .rc-row-inner");break;
+        case"b":case"v":{const x=document.querySelector(".rc-row.selected .rc-row-inner,.rc-doc h1 a");if(x)window.open(x.href,"_blank","noopener");break;}
+        case"Escape":case".":clickSelector("[data-pane=article] .rc-top a[aria-label='Previous']");break;case"ArrowLeft":window.history.back();break;case"ArrowRight":window.history.forward();break;
+        case" ":document.querySelector("[data-pane=article] .rc-scroll")?.scrollBy({top:(event.shiftKey?-1:1)*innerHeight*.85,behavior:"smooth"});break;
+        case"1":navigateFilter("starred");break;case"2":navigateFilter("unread");break;case"3":navigateFilter("all");break;
+        case"n":moveSource(1);break;case"p":moveSource(-1);break;case"r":{fetch("/feeds/refresh",{method:"POST",headers:{"X-Csrf-Token":csrf()}}).then(()=>navigate(location.href,"replace"));break;}case"R":refreshCurrentList();break;
+        case"u":window.picofluxReederNavigate("/sources");break;case"/":document.querySelector(".rc-search-inline input")?.focus();break;case"+":window.picofluxReederNavigate("/subscribe");break;case"?":openKeyboardOverlay();break;default:handled=false;}
+        if(handled)event.preventDefault();
+    });
+
+
     initializeS5(root);
 })();
