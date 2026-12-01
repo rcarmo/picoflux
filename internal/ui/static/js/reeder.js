@@ -47,7 +47,18 @@
         } catch (_) { /* corrupt or unavailable */ }
     }
 
+    function paneStateSignature(element) {
+        const list = element.querySelector(".rc-source-list");
+        return `${list?.dataset.filter || ""}:${list?.dataset.scope || ""}:${element.dataset.view || ""}`;
+    }
+
+    function syncAttributes(current, next) {
+        for (const attr of [...current.attributes]) if (!next.hasAttribute(attr.name)) current.removeAttribute(attr.name);
+        for (const attr of [...next.attributes]) if (current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
+    }
+
     function syncListPane(current, next) {
+        if (paneStateSignature(current) !== paneStateSignature(next)) return false;
         const currentContent = current.querySelector(".rc-pull-content");
         const nextContent = next.querySelector(".rc-pull-content");
         if (!currentContent || !nextContent) return false;
@@ -59,7 +70,10 @@
             const row = currentRows[i], incoming = nextRows[i];
             readState.push([row, incoming.className]);
             const currentLink = row.querySelector(".rc-row-inner"), incomingLink = incoming.querySelector(".rc-row-inner");
-            if (currentLink && incomingLink && currentLink.innerHTML !== incomingLink.innerHTML) currentLink.replaceChildren(...[...incomingLink.childNodes].map(node => node.cloneNode(true)));
+            if (!currentLink || !incomingLink) return false;
+            syncAttributes(row, incoming);
+            syncAttributes(currentLink, incomingLink);
+            if (currentLink.innerHTML !== incomingLink.innerHTML) currentLink.replaceChildren(...[...incomingLink.childNodes].map(node => node.cloneNode(true)));
         }
         for (const [row, className] of readState) row.className = className;
         const stableParts = [".rc-top", ".rc-large-title", ".rc-bar", ".rc-pagination"];
@@ -76,11 +90,13 @@
         const responsePanes = nextRoot.dataset.panes === "all" ? paneNames : nextRoot.dataset.panes?.split(",").filter(name => paneNames.includes(name)) || paneNames;
         const requiredPanes = nextRoot.dataset.panes || "all";
         if (requiredPanes !== "all" && (currentNavigationPanes || []).some(name => !responsePanes.includes(name))) throw new Error("incomplete Reeder pane response");
-        saveScroll(renderedURL);
-        for (const name of responsePanes) {
-            const current = pane(name);
-            const next = pane(name, doc);
+        const replacements = responsePanes.map(name => {
+            const current = pane(name), next = pane(name, doc);
             if (!current || !next) throw new Error("missing pane");
+            return {name, current, next};
+        });
+        saveScroll(renderedURL);
+        for (const {name, current, next} of replacements) {
             if (name === "list" && syncListPane(current, next)) continue;
             if (current.innerHTML !== next.innerHTML) current.replaceWith(next);
         }
