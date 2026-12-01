@@ -192,6 +192,19 @@ test.describe("audit regressions", () => {
     await expect(page.locator("[data-pane=list] .rc-top-title")).toHaveText("History");
   });
 
+  test("signed-in Reeder viewer gets a public shared article", async ({ page }) => {
+    const feedURL = await setup(page);
+    await articleURL(page, feedURL);
+    const responsePromise = page.waitForResponse(response => response.url().includes("/entry/share/") && response.request().method() === "POST");
+    await page.locator("form[action*='/entry/share/']").evaluate((form: HTMLFormElement) => form.requestSubmit());
+    const response = await responsePromise;
+    expect([200, 301, 302, 303]).toContain(response.status());
+    await expect(page).toHaveURL(/\/share\//);
+    await expect(page.locator(".entry-content")).toBeVisible();
+    await expect(page.locator(".rc")).toHaveCount(0);
+    await expect(page.locator("body")).not.toHaveAttribute("data-csrf-token");
+  });
+
   test("Reeder article neighbours follow tied list order", async ({ page }) => {
     await login(page);
     await setTheme(page);

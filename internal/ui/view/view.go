@@ -39,6 +39,25 @@ func (v *view) Render(template string) []byte {
 	return v.tpl.Render(template+".html", v.params)
 }
 
+// NewPublic returns a public view without reading or publishing session state.
+// Its fixed defaults keep cacheable responses independent of signed-in viewers.
+func NewPublic(tpl *template.Engine, r *http.Request) *view {
+	const language = "en_US"
+	const theme = "system_serif"
+	return &view{tpl: tpl, r: r, params: map[string]any{
+		"menu":                "",
+		"csrf":                "",
+		"flashSuccessMessage": "",
+		"flashErrorMessage":   "",
+		"theme":               theme,
+		"language":            language,
+		"theme_checksum":      static.StylesheetBundles[theme+".css"].Checksum,
+		"app_js_checksum":     static.JavascriptBundles["app.js"].Checksum,
+		"sw_js_checksum":      static.JavascriptBundles["service-worker.js"].Checksum,
+		"webAuthnEnabled":     false,
+	}}
+}
+
 // New returns a new view with default parameters.
 func New(tpl *template.Engine, r *http.Request) *view {
 	webSession := request.WebSession(r)
