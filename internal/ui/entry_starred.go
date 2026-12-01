@@ -50,6 +50,7 @@ func (h *handler) showStarredEntryPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prevEntry, nextEntry, err := h.store.NewEntryPaginationBuilder(user.ID, entry.ID, user.EntryOrder, user.EntryDirection).
+		WithStrictListOrder(user.Theme == "reeder").
 		WithStarred().
 		Entries()
 	if err != nil {
@@ -67,7 +68,7 @@ func (h *handler) showStarredEntryPage(w http.ResponseWriter, r *http.Request) {
 		prevEntryRoute = h.routePath("/starred/entry/%d", prevEntry.ID)
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("entry", entry)
 	view.Set("prevEntry", prevEntry)
 	view.Set("nextEntry", nextEntry)

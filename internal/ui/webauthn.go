@@ -269,7 +269,7 @@ func (h *handler) finishLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) renameCredential(w http.ResponseWriter, r *http.Request) {
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 
 	user, err := h.store.UserByID(request.UserID(r))
 	if err != nil {
@@ -331,7 +331,7 @@ func (h *handler) saveCredential(w http.ResponseWriter, r *http.Request) {
 
 	webauthnForm := form.NewWebauthnForm(r)
 	if validationErr := webauthnForm.Validate(); validationErr != nil {
-		v := view.New(h.tpl, r)
+		v := view.NewWithStore(h.tpl, r, h.store)
 		v.Set("form", webauthnForm)
 		v.Set("cred", credential)
 		v.Set("menu", "settings")

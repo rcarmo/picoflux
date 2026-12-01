@@ -27,21 +27,19 @@ func (h *handler) showTagEntriesAllPage(w http.ResponseWriter, r *http.Request) 
 
 	offset := request.QueryIntParam(r, "offset", 0)
 
-	entries, count, err := h.store.NewEntryQueryBuilder(user.ID).
+	entries, count, err := withListContent(h.store.NewEntryQueryBuilder(user.ID).
 		WithTags(tagName).
 		WithSorting("status", "asc").
 		WithSorting(user.EntryOrder, user.EntryDirection).
 		WithSorting("id", user.EntryDirection).
-		WithoutContent().
 		WithOffset(offset).
-		WithLimit(user.EntriesPerPage).
-		GetEntriesWithCount()
+		WithLimit(user.EntriesPerPage), user).GetEntriesWithCount()
 	if err != nil {
 		response.HTMLServerError(w, r, err)
 		return
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("tagName", tagName)
 	view.Set("total", count)
 	view.Set("entries", entries)

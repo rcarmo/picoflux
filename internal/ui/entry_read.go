@@ -40,6 +40,8 @@ func (h *handler) showReadEntryPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prevEntry, nextEntry, err := h.store.NewEntryPaginationBuilder(user.ID, entry.ID, "changed_at", "desc").
+		WithStrictListOrder(user.Theme == "reeder").
+		WithStrictTieBreakers("published_at").
 		WithStatus(model.EntryStatusRead).
 		Entries()
 	if err != nil {
@@ -57,7 +59,7 @@ func (h *handler) showReadEntryPage(w http.ResponseWriter, r *http.Request) {
 		prevEntryRoute = h.routePath("/history/entry/%d", prevEntry.ID)
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("entry", entry)
 	view.Set("prevEntry", prevEntry)
 	view.Set("nextEntry", nextEntry)

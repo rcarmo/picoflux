@@ -6,6 +6,7 @@ package ui // import "miniflux.app/v2/internal/ui"
 import (
 	json_parser "encoding/json"
 	"net/http"
+	"strconv"
 
 	"miniflux.app/v2/internal/http/request"
 	"miniflux.app/v2/internal/http/response"
@@ -15,7 +16,20 @@ import (
 
 func (h *handler) updateEntriesStatus(w http.ResponseWriter, r *http.Request) {
 	var entriesStatusUpdateRequest model.EntriesStatusUpdateRequest
-	if err := json_parser.NewDecoder(r.Body).Decode(&entriesStatusUpdateRequest); err != nil {
+	browserForm := isBrowserFormRequest(r)
+	if browserForm {
+		if err := r.ParseForm(); err != nil {
+			response.HTMLBadRequest(w, r, err)
+			return
+		}
+		for _, rawID := range r.Form["entry_ids"] {
+			id, _ := strconv.ParseInt(rawID, 10, 64)
+			if id > 0 {
+				entriesStatusUpdateRequest.EntryIDs = append(entriesStatusUpdateRequest.EntryIDs, id)
+			}
+		}
+		entriesStatusUpdateRequest.Status = r.FormValue("status")
+	} else if err := json_parser.NewDecoder(r.Body).Decode(&entriesStatusUpdateRequest); err != nil {
 		response.JSONBadRequest(w, r, err)
 		return
 	}
@@ -31,5 +45,9 @@ func (h *handler) updateEntriesStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if browserForm {
+		redirectBrowserAction(w, r, "/")
+		return
+	}
 	response.JSON(w, r, count)
 }

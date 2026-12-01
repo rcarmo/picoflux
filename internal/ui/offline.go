@@ -11,6 +11,6 @@ import (
 )
 
 func (h *handler) showOfflinePage(w http.ResponseWriter, r *http.Request) {
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	response.HTML(w, r, view.Render("offline"))
 }

@@ -43,7 +43,7 @@ func (h *handler) uploadOPML(w http.ResponseWriter, r *http.Request) {
 		slog.Int64("file_size", fileHeader.Size),
 	)
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("menu", "feeds")
 	view.Set("user", user)
 	navMetadata, _ := h.store.GetNavMetadata(user.ID)
@@ -83,7 +83,7 @@ func (h *handler) fetchOPML(w http.ResponseWriter, r *http.Request) {
 		slog.String("opml_file_url", opmlFileURL),
 	)
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("menu", "feeds")
 	view.Set("user", user)
 	navMetadata, _ := h.store.GetNavMetadata(user.ID)

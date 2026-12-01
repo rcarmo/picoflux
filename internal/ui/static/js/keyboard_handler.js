@@ -13,10 +13,14 @@ class KeyboardHandler {
 
     listen() {
         document.onkeydown = (event) => {
-            const key = KeyboardHandler.getKey(event);
-            if (this.isEventIgnored(event, key) || KeyboardHandler.isModifierKeyDown(event)) {
+            let key = KeyboardHandler.getKey(event);
+            const modifierKey = event.ctrlKey || event.metaKey;
+            if (modifierKey && !event.altKey && /^[1-3]$/.test(key) && this.shortcuts.has(`Mod+${key}`)) {
+                key = `Mod+${key}`;
+            } else if (KeyboardHandler.isModifierKeyDown(event)) {
                 return;
             }
+            if (this.isEventIgnored(event, key)) return;
 
             if (key !== "Enter") {
                 event.preventDefault();
@@ -45,8 +49,10 @@ class KeyboardHandler {
     }
 
     isEventIgnored(event, key) {
-        return event.target.tagName === "INPUT" ||
+        return event.target.isContentEditable ||
+            event.target.tagName === "INPUT" ||
             event.target.tagName === "TEXTAREA" ||
+            event.target.tagName === "SELECT" ||
             (this.queue.length < 1 && !this.triggers.has(key));
     }
 

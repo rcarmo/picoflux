@@ -25,5 +25,9 @@ func (h *handler) markFeedAsRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if target := r.FormValue("redirect_url"); validLocalRedirect(target) {
+		response.HTMLRedirect(w, r, target)
+		return
+	}
 	response.HTMLRedirect(w, r, h.routePath("/feeds"))
 }

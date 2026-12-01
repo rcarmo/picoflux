@@ -13,6 +13,14 @@ if (!window.trustedTypes || !trustedTypes.createPolicy) {
     };
 }
 
+const articleHTMLPolicy = trustedTypes.createPolicy('html', {createHTML: html => html});
+window.picofluxHTMLPolicy = articleHTMLPolicy;
+window.picofluxInitializeRoot = (root = document) => {
+    initializeClickHandlers(root);
+    initializeMediaPlayerHandlers(root);
+    initializeEInkImageAdaptationToggle(root);
+};
+
 /**
  * Send a POST request to the specified URL with the given body.
  *
@@ -70,8 +78,8 @@ function scrollPageTo(element, evenIfOnScreen) {
  * @param {function} callback
  * @param {boolean} noPreventDefault
  */
-function onClick(selector, callback, noPreventDefault) {
-    document.querySelectorAll(selector).forEach((element) => {
+function onClick(selector, callback, noPreventDefault, root = document) {
+    root.querySelectorAll(selector).forEach((element) => {
         element.onclick = (event) => {
             if (!noPreventDefault) {
                 event.preventDefault();
@@ -88,8 +96,8 @@ function onClick(selector, callback, noPreventDefault) {
  * @param {function} callback
  * @param {boolean} noPreventDefault
  */
-function onAuxClick(selector, callback, noPreventDefault) {
-    document.querySelectorAll(selector).forEach((element) => {
+function onAuxClick(selector, callback, noPreventDefault, root = document) {
+    root.querySelectorAll(selector).forEach((element) => {
         element.onauxclick = (event) => {
             if (!noPreventDefault) {
                 event.preventDefault();
@@ -383,9 +391,10 @@ function readingHistoryDirectionFromPage(page) {
     return 0;
 }
 
-function initializeEInkImageAdaptationToggle() {
-    document.querySelectorAll(".entry-content img, .entry-enclosures img").forEach((image) => {
-        if (!image.dataset.originalSrc) return;
+function initializeEInkImageAdaptationToggle(root = document) {
+    root.querySelectorAll(".entry-content img, .entry-enclosures img").forEach((image) => {
+        if (!image.dataset.originalSrc || image._picofluxEinkBound === true) return;
+        image._picofluxEinkBound = true;
 
         image.dataset.adaptedSrc = image.currentSrc || image.src;
         if (image.srcset) {
@@ -908,8 +917,6 @@ function handleStarAction(element) {
     });
 }
 
-let articleHTMLPolicy;
-
 /**
  * Handle fetching the original content of an entry.
  *
@@ -931,9 +938,6 @@ function handleFetchOriginalContentAction() {
             }
 
             if (data.content && data.reading_time) {
-                if (!articleHTMLPolicy) {
-                    articleHTMLPolicy = trustedTypes.createPolicy('html', {createHTML: html => html});
-                }
                 document.querySelector(".entry-content").innerHTML = articleHTMLPolicy.createHTML(data.content);
                 const entryReadingtimeElement = document.querySelector(".entry-reading-time");
                 if (entryReadingtimeElement) {
@@ -1238,13 +1242,15 @@ function handleMediaControlButtonClick(mediaPlayerButtonElement) {
 /**
  * Initialize media player event handlers.
  */
-function initializeMediaPlayerHandlers() {
-    document.querySelectorAll("button[data-enclosure-action]").forEach((element) => {
+function initializeMediaPlayerHandlers(root = document) {
+    root.querySelectorAll("button[data-enclosure-action]").forEach((element) => {
+        if (element._picofluxMediaBound === true) return;
+        element._picofluxMediaBound = true;
         element.addEventListener("click", () => handleMediaControlButtonClick(element));
     });
 
     // Set playback from the last position if available
-    document.querySelectorAll("audio[data-last-position],video[data-last-position]").forEach((element) => {
+    root.querySelectorAll("audio[data-last-position],video[data-last-position]").forEach((element) => {
         if (element.dataset.lastPosition) {
             element.currentTime = element.dataset.lastPosition;
         }
@@ -1252,7 +1258,7 @@ function initializeMediaPlayerHandlers() {
     });
 
     // Set playback speed from the data attribute if available
-    document.querySelectorAll("audio[data-playback-rate],video[data-playback-rate]").forEach((element) => {
+    root.querySelectorAll("audio[data-playback-rate],video[data-playback-rate]").forEach((element) => {
         if (element.dataset.playbackRate) {
             element.playbackRate = element.dataset.playbackRate;
             if (element.dataset.enclosureId) {
@@ -1274,7 +1280,15 @@ function initializeServiceWorker() {
         if (serviceWorkerURL) {
             const ttpolicy = trustedTypes.createPolicy('url', {createScriptURL: src => src});
             navigator.serviceWorker.register(ttpolicy.createScriptURL(serviceWorkerURL), {
-                type: "module"
+                type: "module",
+                scope: serviceWorkerURL.slice(0, serviceWorkerURL.indexOf("/js/")) + "/"
+            }).then(async () => {
+                const registration = await navigator.serviceWorker.ready;
+                if (registration.active && navigator.onLine) {
+                    const channel = new MessageChannel();
+                    channel.port1.onmessage = () => { document.body.dataset.offlineCacheReady = "true"; };
+                    registration.active.postMessage({type: "REFRESH_OFFLINE"}, [channel.port2]);
+                }
             }).catch((error) => {
                 console.error("Service Worker registration failed:", error);
             });
@@ -1344,6 +1358,7 @@ function initializeWebAuthn() {
  * Initialize keyboard shortcuts for navigation and actions.
  */
 function initializeKeyboardShortcuts() {
+    if (document.querySelector(".rc")) return;
     if (document.querySelector("body[data-disable-keyboard-shortcuts=true]")) return;
 
     const keyboardHandler = new KeyboardHandler();
@@ -1408,6 +1423,7 @@ function initializeKeyboardShortcuts() {
  * Initialize touch handler for mobile devices.
  */
 function initializeTouchHandler() {
+    if (document.querySelector(".rc")) return;
     if ( "ontouchstart" in window || navigator.maxTouchPoints > 0) {
         const touchHandler = new TouchHandler();
         touchHandler.listen();
@@ -1417,16 +1433,16 @@ function initializeTouchHandler() {
 /**
  * Initialize click handlers for various UI elements.
  */
-function initializeClickHandlers() {
+function initializeClickHandlers(root = document) {
     // Entry actions
-    onClick(":is(a, button)[data-save-entry]", (event) => handleSaveEntryAction(event.target));
-    onClick(":is(a, button)[data-toggle-starred]", (event) => handleStarAction(event.target));
-    onClick(":is(a, button)[data-toggle-status]", (event) => handleEntryStatus("next", event.target));
-    onClick(":is(a, button)[data-fetch-content-entry]", handleFetchOriginalContentAction);
-    onClick(":is(a, button)[data-share-status]", handleEntryShareAction);
+    onClick(":is(a, button)[data-save-entry]", (event) => handleSaveEntryAction(event.target), false, root);
+    onClick(":is(a, button)[data-toggle-starred]", (event) => handleStarAction(event.target), false, root);
+    onClick(":is(a, button)[data-toggle-status]", (event) => handleEntryStatus("next", event.target), false, root);
+    onClick(":is(a, button)[data-fetch-content-entry]", handleFetchOriginalContentAction, false, root);
+    onClick(":is(a, button)[data-share-status]", handleEntryShareAction, false, root);
 
     // Page actions with confirmation
-    onClick(":is(a, button)[data-action=markPageAsRead]", (event) => handleConfirmationMessage(event.target, markPageAsReadAction));
+    onClick(":is(a, button)[data-action=markPageAsRead]", (event) => handleConfirmationMessage(event.target, markPageAsReadAction), false, root);
 
     // Generic confirmation handler
     onClick(":is(a, button)[data-confirm]", (event) => {
@@ -1441,7 +1457,7 @@ function initializeClickHandlers() {
                 }
             });
         });
-    });
+    }, false, root);
 
     // Entry-view previous/next links should use the same client-side
     // reading-history grace period as keyboard and touch navigation. Leave
@@ -1455,17 +1471,17 @@ function initializeClickHandlers() {
         if (direction !== 0 && readingHistoryGo(direction)) {
             event.preventDefault();
         }
-    }, true);
+    }, true, root);
 
     // Original link handlers (both click and middle-click)
     const handleOriginalLink = (event) => handleEntryStatus("next", event.target, true);
 
-    onClick("a[data-original-link='true']", handleOriginalLink, true);
+    onClick("a[data-original-link='true']", handleOriginalLink, true, root);
     onAuxClick("a[data-original-link='true']", (event) => {
         if (event.button === 1) {
             handleOriginalLink(event);
         }
-    }, true);
+    }, true, root);
 }
 
 // Initialize application handlers

@@ -23,7 +23,7 @@ func (h *handler) showAboutPage(w http.ResponseWriter, r *http.Request) {
 
 	dbSize, dbErr := h.store.DBSize()
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("version", version.Version)
 	view.Set("commit", version.Commit)
 	view.Set("build_date", version.BuildDate)

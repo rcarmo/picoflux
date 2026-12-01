@@ -34,15 +34,13 @@ func (h *handler) showFeedEntriesPage(w http.ResponseWriter, r *http.Request) {
 	offset := request.QueryIntParam(r, "offset", 0)
 
 	unreadEntries := func(offset int) (model.Entries, int, error) {
-		return h.store.NewEntryQueryBuilder(user.ID).
+		return withListContent(h.store.NewEntryQueryBuilder(user.ID).
 			WithFeedID(feed.ID).
 			WithStatuses(model.EntryStatusUnread).
 			WithSorting(user.EntryOrder, user.EntryDirection).
 			WithSorting("id", user.EntryDirection).
 			WithOffset(offset).
-			WithLimit(user.EntriesPerPage).
-			WithoutContent().
-			GetEntriesWithCount()
+			WithLimit(user.EntriesPerPage), user).GetEntriesWithCount()
 	}
 
 	entries, count, err := unreadEntries(offset)
@@ -62,7 +60,7 @@ func (h *handler) showFeedEntriesPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("feed", feed)
 	view.Set("entries", entries)
 	view.Set("total", count)

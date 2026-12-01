@@ -13,6 +13,7 @@ func Themes() map[string]string {
 		"system_serif":      "System - Serif",
 		"system_sans_serif": "System - Sans Serif",
 		"eink":              "E-ink / Tablet",
+		"reeder":            "Reeder Classic",
 	}
 }
 
@@ -32,6 +33,12 @@ func ThemeColor(theme, colorScheme string) string {
 		return "#fff"
 	case "eink":
 		return "#fff"
+	case "reeder":
+		if colorScheme == "dark" {
+			return "#1e1e1e"
+		}
+
+		return "#f7f6f4"
 	default:
 		return "#fff"
 	}

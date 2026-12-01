@@ -39,6 +39,7 @@ func (e *Engine) ParseTemplates() {
 	funcMap := e.funcMap.Map()
 	templates := map[string][]string{ // this isn't a global variable so that it can be garbage-collected.
 		"about.html":               {"layout.html", "settings_menu.html"},
+		"all_entries.html":         {"item_meta.html", "layout.html", "pagination.html"},
 		"add_subscription.html":    {"feed_menu.html", "layout.html", "settings_menu.html"},
 		"api_keys.html":            {"layout.html", "settings_menu.html"},
 		"starred_entries.html":     {"item_meta.html", "layout.html", "pagination.html"},
@@ -60,6 +61,7 @@ func (e *Engine) ParseTemplates() {
 		"integrations.html":        {"layout.html", "settings_menu.html"},
 		"login.html":               {"layout.html"},
 		"offline.html":             {},
+		"reeder_sources.html":      {},
 		"search.html":              {"item_meta.html", "layout.html", "pagination.html"},
 		"sessions.html":            {"layout.html", "settings_menu.html"},
 		"settings.html":            {"layout.html", "settings_menu.html"},
@@ -72,6 +74,7 @@ func (e *Engine) ParseTemplates() {
 
 	for name, dependencies := range templates {
 		tpl := template.New("").Funcs(funcMap)
+		dependencies = append(dependencies, "reeder_layout.html", "reeder_sources.html", "pagination.html")
 		for _, dependency := range dependencies {
 			template.Must(tpl.ParseFS(commonTemplateFiles, "templates/common/"+dependency))
 		}
@@ -108,6 +111,12 @@ func (e *Engine) Render(name string, data map[string]any) []byte {
 		localized.Funcs(template.FuncMap{
 			"elapsed": func(timezone string, t time.Time) string {
 				return elapsedTime(printer, timezone, t)
+			},
+			"dayGroup": func(timezone string, t time.Time) string {
+				return localizedDayGroup(printer, timezone, t)
+			},
+			"entryDateline": func(timezoneName string, t time.Time) string {
+				return localizedFullDate(printer, timezoneName, t)
 			},
 			"t":      printer.Printf,
 			"plural": printer.Plural,

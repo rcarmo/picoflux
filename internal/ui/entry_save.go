@@ -35,5 +35,9 @@ func (h *handler) saveEntry(w http.ResponseWriter, r *http.Request) {
 
 	go integration.SendEntry(entry, userIntegrations)
 
+	if isBrowserFormRequest(r) {
+		redirectBrowserAction(w, r, h.routePath("/starred"))
+		return
+	}
 	response.JSONCreated(w, r, map[string]string{"message": "saved"})
 }

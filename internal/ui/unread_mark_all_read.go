@@ -16,5 +16,9 @@ func (h *handler) markAllAsRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if isBrowserFormRequest(r) {
+		redirectBrowserAction(w, r, h.routePath("/unread"))
+		return
+	}
 	response.JSON(w, r, "OK")
 }

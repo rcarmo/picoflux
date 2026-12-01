@@ -23,7 +23,7 @@ func (h *handler) showLoginPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	redirectURL := request.QueryStringParam(r, "redirect_url", "")
 	view.Set("redirectURL", redirectURL)
 	response.HTML(w, r, view.Render("login"))

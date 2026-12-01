@@ -12,6 +12,14 @@ import (
 	"miniflux.app/v2/internal/model"
 )
 
+func webManifestColors(theme string) (backgroundColor, themeColor string) {
+	backgroundColor = model.ThemeColor(theme, "light")
+	if theme == "reeder" {
+		themeColor = backgroundColor
+	}
+	return backgroundColor, themeColor
+}
+
 func (h *handler) showWebManifest(w http.ResponseWriter, r *http.Request) {
 	type webManifestShareTargetParams struct {
 		URL  string `json:"url"`
@@ -47,6 +55,7 @@ func (h *handler) showWebManifest(w http.ResponseWriter, r *http.Request) {
 		ShareTarget     webManifestShareTarget `json:"share_target"`
 		Display         string                 `json:"display"`
 		BackgroundColor string                 `json:"background_color"`
+		ThemeColor      string                 `json:"theme_color,omitempty"`
 		Shortcuts       []webManifestShortcut  `json:"shortcuts"`
 	}
 
@@ -76,14 +85,15 @@ func (h *handler) showWebManifest(w http.ResponseWriter, r *http.Request) {
 		labelSearchMenu = printer.Print("menu.search")
 		labelSettingsMenu = printer.Print("menu.settings")
 	}
-	themeColor := model.ThemeColor(request.WebSession(r).Theme(), "light")
+	backgroundColor, themeColor := webManifestColors(request.WebSession(r).Theme())
 	manifest := &webManifest{
 		Name:            "Miniflux",
 		ShortName:       "Miniflux",
 		Description:     "Minimalist Feed Reader",
 		Display:         displayMode,
 		StartURL:        h.routePath("/"),
-		BackgroundColor: themeColor,
+		BackgroundColor: backgroundColor,
+		ThemeColor:      themeColor,
 		Icons: []webManifestIcon{
 			{Source: h.iconPath("icon-120.png"), Sizes: "120x120", Type: "image/png", Purpose: "any"},
 			{Source: h.iconPath("icon-192.png"), Sizes: "192x192", Type: "image/png", Purpose: "any"},

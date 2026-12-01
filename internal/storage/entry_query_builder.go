@@ -24,6 +24,7 @@ type EntryQueryBuilder struct {
 	offset          int
 	fetchEnclosures bool
 	excludeContent  bool
+	contentPrefix   int
 }
 
 // WithEnclosures fetches enclosures for each entry.
@@ -37,6 +38,20 @@ func (e *EntryQueryBuilder) WithEnclosures() *EntryQueryBuilder {
 // transfer from PostgreSQL on list pages where content is not displayed.
 func (e *EntryQueryBuilder) WithoutContent() *EntryQueryBuilder {
 	e.excludeContent = true
+	e.contentPrefix = 0
+	return e
+}
+
+// WithContentPrefix selects at most n characters from the entry content.
+// SQLite substr() counts Unicode characters rather than bytes, so malformed
+// UTF-8 cannot be produced when content is truncated.
+func (e *EntryQueryBuilder) WithContentPrefix(n int) *EntryQueryBuilder {
+	e.excludeContent = false
+	if n > 0 {
+		e.contentPrefix = n
+	} else {
+		e.contentPrefix = 0
+	}
 	return e
 }
 
@@ -62,6 +77,18 @@ func (e *EntryQueryBuilder) WithSearchQuery(query string) *EntryQueryBuilder {
 			),
 		)
 	}
+	return e
+}
+
+// WithStatusOrEntryID filters by status while retaining one selected entry.
+func (e *EntryQueryBuilder) WithStatusOrEntryID(status string, entryID int64) *EntryQueryBuilder {
+	if status == "" || entryID == 0 {
+		return e.WithStatuses(status)
+	}
+	statusArg := len(e.args) + 1
+	entryArg := len(e.args) + 2
+	e.conditions = append(e.conditions, fmt.Sprintf("(e.status = $%d OR e.id = $%d)", statusArg, entryArg))
+	e.args = append(e.args, status, entryID)
 	return e
 }
 
@@ -513,6 +540,10 @@ func (e *EntryQueryBuilder) GetEntryIDs() ([]int64, error) {
 			feeds f
 		ON
 			f.id=e.feed_id
+		LEFT JOIN
+			categories c
+		ON
+			c.id=f.category_id
 		WHERE ` + e.buildCondition() + " " + e.buildSorting()
 
 	rows, err := e.store.db.Query(query, e.args...)
@@ -536,6 +567,29 @@ func (e *EntryQueryBuilder) GetEntryIDs() ([]int64, error) {
 // GetEntryIDsWithCount returns a list of entry IDs and the total count of
 // matching rows (ignoring limit/offset). It uses two queries: one to count
 // all matching rows and one to fetch the paginated IDs.
+func (e *EntryQueryBuilder) EntryPositionAndCount(entryID int64) (int, int, error) {
+	order := strings.Join(e.sortExpressions, ", ")
+	if order == "" {
+		order = "e.id ASC"
+	}
+	query := `WITH ranked AS (
+		SELECT e.id, row_number() OVER (ORDER BY ` + order + `) AS position, count(*) OVER () AS total
+		FROM entries e
+		INNER JOIN feeds f ON f.id=e.feed_id
+		INNER JOIN categories c ON c.id=f.category_id
+		WHERE ` + e.buildCondition() + `
+	) SELECT position, total FROM ranked WHERE id = $` + strconv.Itoa(len(e.args)+1)
+	args := append(append([]any{}, e.args...), entryID)
+	var position, total int
+	if err := e.store.db.QueryRow(query, args...).Scan(&position, &total); err != nil {
+		if err == sql.ErrNoRows {
+			return 0, 0, nil
+		}
+		return 0, 0, fmt.Errorf("store: unable to get entry position: %w", err)
+	}
+	return position, total, nil
+}
+
 func (e *EntryQueryBuilder) GetEntryIDsWithCount() ([]int64, int, error) {
 	total, err := e.CountEntries()
 	if err != nil {
@@ -553,6 +607,9 @@ func (e *EntryQueryBuilder) GetEntryIDsWithCount() ([]int64, int, error) {
 func (e *EntryQueryBuilder) contentColumn() string {
 	if e.excludeContent {
 		return "'' AS content"
+	}
+	if e.contentPrefix > 0 {
+		return "substr(e.content, 1, " + strconv.Itoa(e.contentPrefix) + ")"
 	}
 	return "e.content"
 }

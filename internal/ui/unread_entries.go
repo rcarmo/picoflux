@@ -21,15 +21,13 @@ func (h *handler) showUnreadPage(w http.ResponseWriter, r *http.Request) {
 
 	offset := request.QueryIntParam(r, "offset", 0)
 
-	entries, countUnread, err := h.store.NewEntryQueryBuilder(user.ID).
+	entries, countUnread, err := withListContent(h.store.NewEntryQueryBuilder(user.ID).
 		WithStatuses(model.EntryStatusUnread).
 		WithSorting(user.EntryOrder, user.EntryDirection).
 		WithSorting("id", user.EntryDirection).
 		WithOffset(offset).
 		WithLimit(user.EntriesPerPage).
-		WithGloballyVisible().
-		WithoutContent().
-		GetEntriesWithCount()
+		WithGloballyVisible(), user).GetEntriesWithCount()
 	if err != nil {
 		response.HTMLServerError(w, r, err)
 		return
@@ -38,21 +36,19 @@ func (h *handler) showUnreadPage(w http.ResponseWriter, r *http.Request) {
 	if offset >= countUnread && countUnread > 0 {
 		offset = 0
 
-		entries, countUnread, err = h.store.NewEntryQueryBuilder(user.ID).
+		entries, countUnread, err = withListContent(h.store.NewEntryQueryBuilder(user.ID).
 			WithStatuses(model.EntryStatusUnread).
 			WithSorting(user.EntryOrder, user.EntryDirection).
 			WithSorting("id", user.EntryDirection).
 			WithLimit(user.EntriesPerPage).
-			WithGloballyVisible().
-			WithoutContent().
-			GetEntriesWithCount()
+			WithGloballyVisible(), user).GetEntriesWithCount()
 		if err != nil {
 			response.HTMLServerError(w, r, err)
 			return
 		}
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("entries", entries)
 	view.Set("pagination", getPagination(h.routePath("/unread"), countUnread, offset, user.EntriesPerPage))
 	view.Set("menu", "unread")

@@ -2,10 +2,12 @@
 <!DOCTYPE html>
 <html lang="{{ replace .language "_" "-"}}">
 <head>
+    {{ $cspNonce := nonce }}
     <meta charset="utf-8">
     <title>{{template "title" .}} - picoflux</title>
 
     <meta name="apple-mobile-web-app-title" content="picoflux">
+    {{ if eq .theme "reeder" }}<meta name="apple-mobile-web-app-status-bar-style" content="default">{{ end }}
     <meta name="googlebot" content="notranslate">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="referrer" content="no-referrer">
@@ -25,8 +27,36 @@
     <link rel="apple-touch-icon" sizes="167x167" href="{{ iconPath "icon-167.png" }}">
     <link rel="apple-touch-icon" sizes="180x180" href="{{ iconPath "icon-180.png" }}">
 
-    {{ $cspNonce := nonce }}
     {{ csp .user $cspNonce | safeHTML }}
+    {{ if eq .theme "reeder" }}
+    <script nonce="{{ $cspNonce }}">
+        (() => {
+            let appearance = "auto";
+            let settings = {};
+            try {
+                settings = JSON.parse(localStorage.getItem("picoflux:reeder:settings") || "{}");
+                appearance = settings.appearance || "auto";
+            } catch (_) {
+                // Storage can be unavailable in private or locked-down browsing contexts.
+            }
+            const layout = ["auto", "full", "regular", "single"].includes(settings.layout) ? settings.layout : "auto";
+            const thumbs = ["off", "small", "medium", "large"].includes(settings.thumbs) ? settings.thumbs : "medium";
+            const scale = Number(settings.scale || 1);
+            document.documentElement.dataset.layoutPref = layout;
+            document.documentElement.dataset.thumbs = thumbs;
+            document.documentElement.style.setProperty("--rc-scale", String(Number.isFinite(scale) ? scale : 1));
+            const allowed = appearance === "light" || appearance === "dark" || appearance === "black";
+            if (allowed) document.documentElement.dataset.appearance = appearance;
+            if (allowed) {
+                const color = appearance === "light" ? "#f7f6f4" : appearance === "black" ? "#000000" : "#1e1e1e";
+                document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+                    meta.content = color;
+                    meta.removeAttribute("media");
+                });
+            }
+        })();
+    </script>
+    {{ end }}
     <link rel="stylesheet" nonce="{{ $cspNonce }}" type="text/css" href="{{ routePath "/stylesheets/%s/%s.css" .theme_checksum .theme }}">
     <script nonce="{{ $cspNonce }}" src="{{ routePath "/js/%s/%s.js" .app_js_checksum "app" }}" type="module"></script>
     {{ if .user -}}
@@ -54,10 +84,19 @@
     {{ if .user }}
         {{ if not .user.KeyboardShortcuts }}data-disable-keyboard-shortcuts="true"{{ end }}
         data-mark-as-read-on-view="{{ if .user.MarkReadOnView }}true{{ else }}false{{ end }}"
+        data-has-save-entry="{{ if .hasSaveEntry }}true{{ else }}false{{ end }}"
+        data-entry-swipe="{{ if .user.EntrySwipe }}true{{ else }}false{{ end }}"
+        data-reeder-entry-direction="{{ .user.EntryDirection }}"
+        data-reeder-mark-read-on-view="{{ .user.MarkReadOnView }}"
     {{ end }}>
 
     <div class="icon-sprite" aria-hidden="true">{{ iconSprite }}</div>
 
+    {{ if eq .theme "reeder" }}
+        {{ if .flashSuccessMessage }}<div role="alert" class="flash-message alert alert-success">{{ .flashSuccessMessage }}</div>{{ end }}
+        {{ if .flashErrorMessage }}<div role="alert" class="flash-error-message alert alert-error">{{ .flashErrorMessage }}</div>{{ end }}
+        {{ template "reeder_body" . }}
+    {{ else }}
     {{ if .user }}
     <a class="skip-to-content-link" href="#main">{{ t "skip_to_content" }}</a>
     <header class="header">
@@ -131,6 +170,7 @@
     <main id="main">
         {{template "content" .}}
     </main>
+    {{ end }}
     <dialog id="keyboard-shortcuts-modal" closedby="any">
         <form method="dialog">
             <button class="btn-close-modal" aria-label="Close" autofocus>x</button>

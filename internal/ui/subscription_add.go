@@ -26,7 +26,7 @@ func (h *handler) showAddSubscriptionPage(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("categories", categories)
 	view.Set("menu", "feeds")
 	view.Set("user", user)

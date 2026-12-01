@@ -27,11 +27,14 @@ func (h *handler) showSearchPage(w http.ResponseWriter, r *http.Request) {
 	var entriesCount int
 
 	if searchQuery != "" {
-		builder := h.store.NewEntryQueryBuilder(user.ID).
-			WithSearchQuery(searchQuery).
-			WithoutContent().
+		entryBuilder := h.store.NewEntryQueryBuilder(user.ID).
+			WithSearchQuery(searchQuery)
+		if user.Theme == "reeder" {
+			entryBuilder.WithSorting(user.EntryOrder, user.EntryDirection).WithSorting("id", user.EntryDirection)
+		}
+		builder := withListContent(entryBuilder.
 			WithOffset(offset).
-			WithLimit(user.EntriesPerPage)
+			WithLimit(user.EntriesPerPage), user)
 
 		if unreadOnly {
 			builder = builder.WithStatuses(model.EntryStatusUnread)
@@ -44,7 +47,7 @@ func (h *handler) showSearchPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	pagination := getPagination(h.routePath("/search"), entriesCount, offset, user.EntriesPerPage)
 	pagination.SearchQuery = searchQuery
 	pagination.UnreadOnly = unreadOnly

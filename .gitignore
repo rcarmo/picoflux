@@ -7,3 +7,7 @@
 miniflux-*
 
 .profiles/
+
+node_modules/
+e2e/test-results/
+reeder-*.png

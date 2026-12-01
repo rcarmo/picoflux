@@ -1,6 +1,6 @@
 {{ define "base" }}
 <!DOCTYPE html>
-<html>
+<html data-theme="{{ .theme }}">
     <head>
         <meta charset="utf-8">
         <title>{{ t "page.offline.title" }} - picoflux</title>
@@ -8,6 +8,17 @@
         <meta name="color-scheme" content="dark light">
         <meta name="theme-color" content="{{ theme_color .theme "light" }}" media="(prefers-color-scheme: light)">
         <meta name="theme-color" content="{{ theme_color .theme "dark" }}" media="(prefers-color-scheme: dark)">
+        {{ if eq .theme "reeder" }}
+        <meta name="apple-mobile-web-app-status-bar-style" content="default">
+        <style nonce="{{ nonce }}">
+            :root { color-scheme: light; --bg:#f7f6f4; --fg:#403e3f; --meta:#575553; --hairline:rgba(60,60,67,.14); }
+            @media (prefers-color-scheme: dark) { :root { color-scheme:dark; --bg:#1e1e1e; --fg:#e7e7e7; --meta:#bcbcbc; --hairline:rgba(255,255,255,.1); } }
+            html,body { min-height:100%; margin:0; background:var(--bg); color:var(--fg); font-family:-apple-system,system-ui,sans-serif; }
+            body { display:grid; place-items:center; padding:24px; box-sizing:border-box; }
+            p { max-width:32rem; padding:24px; border:1px solid var(--hairline); border-radius:10px; color:var(--meta); text-align:center; }
+            a { color:var(--fg); font-weight:650; }
+        </style>
+        {{ end }}
     </head>
     <body>
         <p>{{ t "page.offline.message" }} - <a href="{{ routePath "/unread" }}">{{ t "page.offline.refresh_page" }}</a>.</p>
