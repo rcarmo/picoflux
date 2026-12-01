@@ -29,16 +29,18 @@ async function subscribe(page: Page) {
   }, ids);
 }
 
-function watchViolations(page: Page) {
+async function watchViolations(page: Page) {
   const errors: string[] = [];
+  const violations: string[] = [];
+  await page.exposeBinding("__reportCSPViolation", (_source, value) => violations.push(String(value)));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   page.on("pageerror", error => errors.push(error.message));
-  page.addInitScript(() => document.addEventListener("securitypolicyviolation", event => {
-    (window as any).__csp = [...((window as any).__csp || []), event.violatedDirective];
+  await page.addInitScript(() => document.addEventListener("securitypolicyviolation", event => {
+    (window as any).__reportCSPViolation(`${event.violatedDirective}:${event.blockedURI}`);
   }));
-  return async () => {
+  return () => {
     expect(errors).toEqual([]);
-    expect(await page.evaluate(() => (window as any).__csp || [])).toEqual([]);
+    expect(violations).toEqual([]);
   };
 }
 
@@ -49,14 +51,12 @@ test.beforeAll(async ({ request }) => {
 });
 
 test("reeder layout, panes, focus, settings and history", async ({ page }, info) => {
-  const assertClean = watchViolations(page);
+  const assertClean = await watchViolations(page);
   await login(page); await setTheme(page); await subscribe(page);
   await page.goto("/unread");
   await expect(page.locator(".rc")).toHaveAttribute("data-view", "list");
   await page.evaluate(() => (window as any).__paneSentinel = 1);
   await page.locator(".rc-row-inner").last().evaluate((anchor: HTMLAnchorElement) => anchor.click());
-  await page.waitForTimeout(250);
-
   await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
   expect(await page.evaluate(() => (window as any).__paneSentinel)).toBe(1);
   await page.locator(".rc-focus-toggle").click({force:true});
@@ -72,12 +72,12 @@ test("reeder layout, panes, focus, settings and history", async ({ page }, info)
   const unnamed = await buttons.evaluateAll(nodes => nodes.filter(n => !(n.getAttribute("aria-label") || n.textContent?.trim() || n.querySelector("img[alt]") || n.getAttribute("title"))).length);
   expect(unnamed).toBe(0);
   expect(await page.locator("main").count()).toBeGreaterThan(0);
-  await page.screenshot({path:`../reeder-${info.project.name}.png`});
+  await page.screenshot({path:info.outputPath(`reeder-${info.project.name}.png`)});
   await assertClean();
 });
 
 test("settings persist and mark-read mutation survives history", async ({ page }) => {
-  const assertClean = watchViolations(page);
+  const assertClean = await watchViolations(page);
   await login(page); await setTheme(page); await subscribe(page); await page.goto("/unread");
   await page.locator("[data-reeder-list-settings]").click({force:true});
   await page.locator("select[aria-label='Preferred layout']").selectOption("single");
@@ -90,34 +90,32 @@ test("settings persist and mark-read mutation survives history", async ({ page }
   await page.locator(".rc-row-inner").first().evaluate((a: HTMLAnchorElement) => a.click());
   const statusButton = page.locator("[data-pane=article] form[action='/entry/status'] button");
   if (await statusButton.getAttribute("aria-label") === "Mark as read") await statusButton.evaluate((button: HTMLButtonElement) => button.click());
-  await page.goBack(); await page.waitForTimeout(200);
-  expect(await page.locator(`.rc-row[data-entry-id="${openedID}"]`).count()).toBe(0);
+  await page.goBack();
+  await expect(page.locator(`.rc-row[data-entry-id="${openedID}"]`)).toHaveCount(0);
   expect(before).toBeDefined();
   await assertClean();
 });
 
-test("swipe, context menu and Reader View", async ({ page }) => {
-  const assertClean = watchViolations(page);
+test("context menu and Reader View", async ({ page }) => {
+  const assertClean = await watchViolations(page);
   await login(page); await setTheme(page); await subscribe(page); await page.goto("/unread");
-  const row = page.locator(".rc-row").first(); const box = await row.boundingBox();
-  if (box) {
-    await row.dispatchEvent("pointerdown",{clientX:box.x+30,clientY:box.y+20,pointerId:4,pointerType:"touch",button:0,isPrimary:true});
-    await row.dispatchEvent("pointermove",{clientX:box.x+130,clientY:box.y+20,pointerId:4,pointerType:"touch",button:0,isPrimary:true});
-    await row.dispatchEvent("pointerup",{clientX:box.x+130,clientY:box.y+20,pointerId:4,pointerType:"touch",button:0,isPrimary:true});
-  }
-  await page.waitForTimeout(250);
   const second = page.locator(".rc-row").last(); await second.dispatchEvent("contextmenu",{clientX:100,clientY:150});
-  await expect(page.locator(".rc-sheet")).toBeVisible(); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+  await expect(page.locator(".rc-sheet")).toBeVisible(); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Escape");
   const readerID = await second.getAttribute("data-entry-id");
   await second.locator(".rc-row-inner").evaluate((a: HTMLAnchorElement) => a.click());
   await expect(page.locator(".rc")).toHaveAttribute("data-view","article");
+  const bodyBefore = await page.locator(".rc-doc .body").innerHTML();
+  const responsePromise = page.waitForResponse(response => response.url().includes("/entry/download/") && response.request().method() === "POST");
   await page.locator("form[action*='/entry/download/']").evaluate((form: HTMLFormElement) => form.requestSubmit());
-  await page.waitForTimeout(300);
+  const response = await responsePromise;
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toHaveProperty("content");
+  await expect.poll(() => page.locator(".rc-doc .body").innerHTML()).not.toBe(bodyBefore);
   await assertClean();
 });
 
 test("default theme behaviour remains available", async ({ page }) => {
-  const assertClean = watchViolations(page); await login(page); await setTheme(page, "system_serif");
+  const assertClean = await watchViolations(page); await login(page); await setTheme(page, "system_serif");
   await expect(page.locator(".header")).toBeVisible(); await page.keyboard.press("g"); await page.keyboard.press("u");
   await expect(page.locator("body")).toContainText("Unread"); await assertClean();
 });

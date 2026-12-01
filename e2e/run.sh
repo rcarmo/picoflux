@@ -28,5 +28,4 @@ for _ in $(seq 1 200); do
 done
 [[ "$ready" == 1 ]] || exit 1
 cd e2e
-PLAYWRIGHT_BROWSERS_PATH=/ms-playwright bun run test -- --workers=1 ${E2E_ARGS:-}
-cp ../reeder-*.png /work/picoflux-reeder-shots/S7/ 2>/dev/null || true
+PLAYWRIGHT_BROWSERS_PATH=/ms-playwright PLAYWRIGHT_OUTPUT_DIR="$run/artifacts" bun run test -- --workers=1 ${E2E_ARGS:-}

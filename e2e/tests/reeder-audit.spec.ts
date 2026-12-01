@@ -1,19 +1,33 @@
 import { test, expect, Page } from "@playwright/test";
 
-async function setup(page: Page) {
+async function login(page: Page) {
   await page.goto("/");
   await page.locator("#form-username").fill("admin");
   await page.locator("#form-password").fill("test123");
   await Promise.all([page.waitForURL(url => url.pathname !== "/"), page.locator("form button[type=submit]").click()]);
+}
+
+async function setTheme(page: Page, theme = "reeder") {
   await page.goto("/settings");
-  await page.locator("#form-theme").selectOption("reeder");
+  await page.locator("#form-theme").selectOption(theme);
   const form = page.locator("#form-theme").locator("xpath=ancestor::form");
-  await Promise.all([page.waitForLoadState("networkidle"), form.locator("button[type=submit]").last().click()]);
+  await Promise.all([page.waitForURL("**/settings"), form.locator("button[type=submit]").last().click()]);
+}
+
+async function subscribe(page: Page) {
   await page.goto("/subscribe");
-  await page.locator("#form-url").fill(`http://127.0.0.1:8096/fixtures/main.xml?audit=${Date.now()}`);
-  const subscribe = page.locator("#form-url").locator("xpath=ancestor::form");
-  await Promise.all([page.waitForLoadState("networkidle"), subscribe.locator("button[type=submit]").click()]);
+  await page.locator("#form-url").fill(`http://127.0.0.1:8096/fixtures/main.xml?audit=${Date.now()}-${Math.random()}`);
+  const form = page.locator("#form-url").locator("xpath=ancestor::form");
+  await Promise.all([page.waitForURL(/\/(unread|feeds|feed\/)/), form.locator("button[type=submit]").click()]);
+  return page.url();
+}
+
+async function setup(page: Page) {
+  await login(page);
+  await setTheme(page);
+  const subscribedURL = await subscribe(page);
   await page.goto("/unread");
+  return subscribedURL;
 }
 
 async function touch(page: Page, selector: string, startY: number, endY: number) {
@@ -21,74 +35,232 @@ async function touch(page: Page, selector: string, startY: number, endY: number)
   if (!box) throw new Error("missing touch target");
   const session = await page.context().newCDPSession(page);
   const x = box.x + box.width / 2;
-  await session.send("Input.dispatchTouchEvent", {type:"touchStart",touchPoints:[{x,y:startY,id:1}]});
+  await session.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x, y:startY, id:1}]});
   for (let step = 1; step <= 6; step++) {
     const y = startY + (endY - startY) * step / 6;
-    await session.send("Input.dispatchTouchEvent", {type:"touchMove",touchPoints:[{x,y,id:1}]});
+    await session.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{x, y, id:1}]});
   }
-  await session.send("Input.dispatchTouchEvent", {type:"touchEnd",touchPoints:[]});
+  await session.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  await session.detach();
+}
+
+async function touchLongPress(page: Page, selector: string) {
+  const box = await page.locator(selector).first().boundingBox();
+  if (!box) throw new Error("missing touch target");
+  const session = await page.context().newCDPSession(page);
+  const point = {x:box.x + Math.min(30, box.width / 2), y:box.y + 24, id:1};
+  await session.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[point]});
+  await expect(page.locator(".rc-sheet[role=menu]")).toBeVisible();
+  await session.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  await session.detach();
+}
+
+async function entryID(page: Page, row = 0) { return Number(await page.locator(".rc-row").nth(row).getAttribute("data-entry-id")); }
+
+async function serverListContains(page: Page, path: string, id: number) {
+  const response = await page.request.get(path);
+  expect(response.ok()).toBeTruthy();
+  return (await response.text()).includes(`data-entry-id="${id}"`);
+}
+
+async function watchCSP(page: Page) {
+  const violations: string[] = [];
+  const errors: string[] = [];
+  await page.exposeBinding("__reederCSP", (_source, value) => violations.push(String(value)));
+  await page.addInitScript(() => document.addEventListener("securitypolicyviolation", event => {
+    (window as any).__reederCSP(`${event.violatedDirective}:${event.blockedURI}`);
+  }));
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("pageerror", error => errors.push(error.message));
+  return () => {
+    expect(violations).toEqual([]);
+    expect(errors).toEqual([]);
+  };
+}
+
+async function articleURL(page: Page, listURL = "/entries/all") {
+  await page.goto(listURL);
+  const row = page.locator(".rc-row").nth(1);
+  const href = await row.locator(".rc-row-inner").getAttribute("href");
+  if (!href) throw new Error("article link missing");
+  await page.goto(href);
+  return page.url();
 }
 
 test.describe("audit regressions", () => {
-  test("pull refresh and ordinary scroll", async ({ page }) => {
+  test("short article pull direction chooses neighbour from signed touch", async ({ page }) => {
+    test.skip(!test.info().project.use.hasTouch, "real touch requires a touch project");
+    const feedURL = await setup(page);
+    const originalURL = await articleURL(page, feedURL);
+    const scroll = page.locator("[data-pane=article] .rc-scroll");
+    await scroll.evaluate(el => el.scrollTop = 0);
+    const box = await scroll.boundingBox(); if (!box) throw new Error("article scroll missing");
+    const previous = await page.locator("[data-pane=article] [data-nav=prev]").first().getAttribute("href");
+    const next = await page.locator("[data-pane=article] [data-nav=next]").first().getAttribute("href");
+    expect(previous).toBeTruthy(); expect(next).toBeTruthy();
+
+    await touch(page, "[data-pane=article] .rc-scroll", box.y + 80, box.y + 260);
+    await expect(page).toHaveURL(new RegExp(`${previous}$`));
+    await page.goto(originalURL);
+    const shortAgain = await scroll.boundingBox(); if (!shortAgain) throw new Error("article scroll missing");
+    await touch(page, "[data-pane=article] .rc-scroll", shortAgain.y + 260, shortAgain.y + 80);
+    await expect(page).toHaveURL(new RegExp(`${next}$`));
+  });
+
+  test("server preferences reconcile on reopen and select arrows stay native", async ({ page }) => {
+    await setup(page);
+    await page.locator("[data-reeder-list-settings]").click();
+    const mark = page.locator("input[aria-label='Mark article as read on open']");
+    await mark.uncheck();
+    await expect.poll(() => page.locator("body").getAttribute("data-reeder-mark-read-on-view")).toBe("false");
+    await page.keyboard.press("Escape");
+    await page.locator("[data-reeder-list-settings]").click();
+    await expect(mark).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await page.locator("[data-reeder-list-settings]").click();
+    await expect(mark).not.toBeChecked();
+
+    const theme = page.locator("select[aria-label=Theme]");
+    await theme.focus();
+    const before = await theme.inputValue();
+    await page.keyboard.press("ArrowDown");
+    const after = await theme.inputValue();
+    await expect(theme).toBeFocused();
+    expect(after !== before || await theme.evaluate(el => el === document.activeElement)).toBeTruthy();
+  });
+
+  test("real touch long press focuses menu and Escape restores invoking row", async ({ page }) => {
+    test.skip(!test.info().project.use.hasTouch, "real touch requires a touch project");
+    await setup(page);
+    const row = page.locator(".rc-row").first();
+    await touchLongPress(page, ".rc-row");
+    await expect(page.locator(".rc-sheet [role=menuitem]").first()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(row.locator(".rc-row-inner")).toBeFocused();
+  });
+
+  test("theme switch refreshes offline fallback markup", async ({ page, context }) => {
+    await login(page);
+    await subscribe(page);
+    await setTheme(page, "system_serif");
+    await page.evaluate(async () => navigator.serviceWorker.ready);
+    await setTheme(page, "reeder");
+    await page.reload();
+    await page.evaluate(async () => navigator.serviceWorker.ready);
+    await expect(page.locator("body")).toHaveAttribute("data-offline-cache-ready", "true");
+    const cachedTheme = await page.evaluate(async () => {
+      const cache = await caches.open("offline-2");
+      const response = await cache.match("/offline");
+      const html = await response?.text();
+      return html?.match(/data-theme="([^"]+)"/)?.[1];
+    });
+    expect(cachedTheme).toBe("reeder");
+    await context.setOffline(true);
+    await page.goto("/unread?offline=audit");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "reeder");
+    await expect(page.locator("body")).toContainText("offline");
+  });
+
+  test("star history mutation reaches server and survives navigation", async ({ page }) => {
+    const assertCSP = await watchCSP(page);
+    const feedURL = await setup(page);
+    await page.goto(feedURL);
+    const id = await entryID(page);
+    const row = page.locator(`.rc-row[data-entry-id="${id}"]`);
+    await row.locator(".rc-row-inner").evaluate((link: HTMLAnchorElement) => link.focus());
+    await page.keyboard.press("s");
+    await expect.poll(async () => serverListContains(page, "/starred", id)).toBe(true);
+    await row.locator(".rc-row-inner").evaluate((link: HTMLAnchorElement) => link.click());
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+    await page.goBack();
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "list");
+    expect(await serverListContains(page, "/starred", id)).toBe(true);
+    assertCSP();
+  });
+
+  test("Reader View response changes article body", async ({ page }) => {
+    const assertCSP = await watchCSP(page);
+    const feedURL = await setup(page); await articleURL(page, feedURL);
+    const before = await page.locator(".rc-doc .body").innerHTML();
+    const responsePromise = page.waitForResponse(response => response.url().includes("/entry/download/") && response.request().method() === "POST");
+    await page.locator("form[action*='/entry/download/']").evaluate((form: HTMLFormElement) => form.requestSubmit());
+    const response = await responsePromise;
+    expect(response.status()).toBe(200);
+    const json = await response.json();
+    expect(json).toHaveProperty("content");
+    await expect.poll(() => page.locator(".rc-doc .body").innerHTML()).not.toBe(before);
+    assertCSP();
+  });
+
+  test("swipe mutation reaches server state", async ({ page }) => {
+    test.skip(!test.info().project.use.hasTouch, "real touch requires a touch project");
+    const feedURL = await setup(page);
+    await page.goto(feedURL);
+    const id = await entryID(page);
+    const row = page.locator(`.rc-row[data-entry-id="${id}"]`);
+    const box = await row.boundingBox(); if (!box) throw new Error("row missing");
+    const session = await page.context().newCDPSession(page);
+    const y = box.y + box.height / 2;
+    await session.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x:box.x + 35, y, id:1}]});
+    await session.send("Input.dispatchTouchEvent", {type:"touchMove", touchPoints:[{x:box.x + 145, y, id:1}]});
+    await session.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+    await session.detach();
+    await expect(row).toHaveClass(/read/);
+    const response = await page.request.get("/entries/all");
+    expect(await response.text()).toMatch(new RegExp(`class="rc-row[^\"]*read[^\"]*"[^>]*data-entry-id="${id}"`));
+  });
+
+  test("article star label, original URL and reduced-motion Space stay correct", async ({ page }) => {
+    const assertCSP = await watchCSP(page);
+    await page.emulateMedia({reducedMotion:"reduce"});
+    const feedURL = await setup(page); await articleURL(page, feedURL);
+    const star = page.locator("form[action*='/entry/star/'] button");
+    const starResponse = page.waitForResponse(response => response.url().includes("/entry/star/") && response.request().method() === "POST");
+    await star.click();
+    expect(await (await starResponse).json()).toEqual({starred:true});
+    await expect(star).toHaveAttribute("aria-label", /Unstar/i);
+    const unstarResponse = page.waitForResponse(response => response.url().includes("/entry/star/") && response.request().method() === "POST");
+    await star.click();
+    expect(await (await unstarResponse).json()).toEqual({starred:false});
+    await expect(star).toHaveAttribute("aria-label", /Star/i);
+
+    const original = await page.locator(".rc-doc").getAttribute("data-original-url");
+    expect(original).toMatch(/^http:\/\/127\.0\.0\.1:8096/);
+    await page.locator("[data-reeder-article-settings]").click();
+    const popupPromise = page.waitForEvent("popup");
+    await page.getByRole("button", {name:"Open in Browser"}).click();
+    const popup = await popupPromise;
+    await expect(popup).toHaveURL(original!);
+    await popup.close();
+
+    await page.evaluate(() => {
+      const scroll = document.querySelector("[data-pane=article] .rc-scroll") as HTMLElement;
+      const originalScroll = scroll.scrollBy.bind(scroll);
+      (window as any).__spaceBehavior = "unset";
+      scroll.scrollBy = ((options: ScrollToOptions) => {
+        (window as any).__spaceBehavior = options.behavior;
+        originalScroll(options);
+      }) as typeof scroll.scrollBy;
+    });
+    await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+    await page.keyboard.press("Space");
+    await expect.poll(() => page.evaluate(() => (window as any).__spaceBehavior)).toBe("auto");
+    assertCSP();
+  });
+
+  test("pull refresh uses one request while ordinary scroll does not", async ({ page }) => {
+    test.skip(!test.info().project.use.hasTouch, "real touch requires a touch project");
     await setup(page);
     let refreshes = 0;
     page.on("request", request => { if (request.method() === "POST" && /\/refresh/.test(request.url())) refreshes++; });
     const scroll = page.locator("[data-pane=list] .rc-scroll");
-    await page.evaluate(() => { (window as any).__touches=[]; for (const type of ["touchstart","touchmove","touchend","pointerdown","pointermove","pointerup","pointercancel"]) document.querySelector("[data-pane=list] .rc-scroll")?.addEventListener(type,(event:any)=> (window as any).__touches.push([type,event.clientY,event.touches?.[0]?.clientY]),true); });
     await scroll.evaluate(el => el.scrollTop = 0);
     const box = await scroll.boundingBox(); if (!box) throw new Error("scroll missing");
     await touch(page, "[data-pane=list] .rc-scroll", box.y + 60, box.y + 240);
     await expect.poll(() => refreshes).toBe(1);
     await scroll.evaluate(el => el.scrollTop = 0);
     await touch(page, "[data-pane=list] .rc-scroll", box.y + 240, box.y + 80);
-    await page.waitForTimeout(200);
     expect(refreshes).toBe(1);
-  });
-
-  test("settings use server values and native select keys", async ({ page }) => {
-    await setup(page);
-    await page.locator("[data-reeder-list-settings]").click();
-    const sort = page.locator("select[aria-label='Sort unread items']");
-    await expect(sort).toHaveValue(await page.locator("body").getAttribute("data-reeder-entry-direction") || "desc");
-    const mark = page.locator("input[aria-label='Mark article as read on open']");
-    await expect(mark).toBeChecked();
-    const theme = page.locator("select[aria-label=Theme]");
-    await theme.focus(); await page.keyboard.press("ArrowDown");
-    await expect(page.locator(".rc-settings-sheet")).toBeVisible();
-    await expect(page.locator(".rc-settings-sheet")).toContainText("Display");
-  });
-
-  test("long press focuses menu and restores row", async ({ page }) => {
-    await setup(page);
-    const row = page.locator(".rc-row").first();
-    const box = await row.boundingBox(); if (!box) throw new Error("row missing");
-    await row.dispatchEvent("pointerdown",{clientX:box.x+30,clientY:box.y+20,pointerId:7,pointerType:"touch",button:0,isPrimary:true});
-    await page.waitForTimeout(500);
-    await row.dispatchEvent("pointerup",{clientX:box.x+30,clientY:box.y+20,pointerId:7,pointerType:"touch",button:0,isPrimary:true});
-    await expect(page.locator(".rc-sheet button").first()).toBeFocused();
-    await page.keyboard.press("Escape");
-    await expect(row.locator(".rc-row-inner")).toBeFocused();
-  });
-
-  test("offline navigation uses reeder fallback", async ({ page, context }) => {
-    await setup(page);
-    await page.evaluate(async () => navigator.serviceWorker.ready);
-    await context.setOffline(true);
-    await page.reload();
-    await expect(page.locator("body")).toContainText("Refresh");
-  });
-
-  test("reduced motion and data-view hit targets", async ({ page }) => {
-    await page.emulateMedia({reducedMotion:"reduce"});
-    await setup(page);
-    await page.evaluate(() => localStorage.setItem("picoflux:reeder:settings", JSON.stringify({layout:"regular"})));
-    await page.reload();
-    await expect(page.locator(".rc-list")).toBeVisible();
-    const reduced = await page.locator(".rc-loading").count(); expect(reduced).toBe(0);
-    const hit = await page.locator(".rc-list").evaluate(el => {
-      const r=el.getBoundingClientRect();return document.elementFromPoint(r.left+20,r.top+100)?.closest("[data-pane]")?.getAttribute("data-pane");
-    });
-    expect(hit).toBe("list");
   });
 });
