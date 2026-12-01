@@ -439,7 +439,6 @@ textarea:focus-visible {
     border: 1px solid var(--rc-hairline);
     border-radius: var(--rc-radius-card);
     background: var(--rc-bg);
-    transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .item:hover {
@@ -825,7 +824,6 @@ input[type="radio"]:focus-visible {
     font: inherit;
     font-size: 14px;
     font-weight: 650;
-    transition: filter 120ms ease;
 }
 
 .button:hover:not(:disabled),
@@ -1276,6 +1274,7 @@ body:has(> .rc) {
     padding-bottom: calc(var(--rc-bar-h) + env(safe-area-inset-bottom) + 12px);
     scrollbar-width: thin;
     scrollbar-color: var(--rc-hairline) transparent;
+    overflow-anchor: none;
 }
 
 .rc-large-title { padding: 18px 22px 12px; }
