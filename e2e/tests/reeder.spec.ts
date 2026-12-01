@@ -106,7 +106,7 @@ test("swipe, context menu and Reader View", async ({ page }) => {
     await row.dispatchEvent("pointerup",{clientX:box.x+130,clientY:box.y+20,pointerId:4,pointerType:"touch",button:0,isPrimary:true});
   }
   await page.waitForTimeout(250);
-  const second = page.locator(".rc-row", {hasText:"Latest calm reading story"}).first(); await second.dispatchEvent("contextmenu",{clientX:100,clientY:150});
+  const second = page.locator(".rc-row").last(); await second.dispatchEvent("contextmenu",{clientX:100,clientY:150});
   await expect(page.locator(".rc-sheet")).toBeVisible(); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Escape"); await page.waitForTimeout(400);
   const readerID = await second.getAttribute("data-entry-id");
   await second.locator(".rc-row-inner").evaluate((a: HTMLAnchorElement) => a.click());

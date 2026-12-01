@@ -1,8 +1,8 @@
 
 // Incrementing OFFLINE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
-const OFFLINE_VERSION = 1;
-const CACHE_NAME = "offline";
+const OFFLINE_VERSION = 2;
+const CACHE_NAME = "offline-" + OFFLINE_VERSION;
 
 self.addEventListener("install", (event) => {
     event.waitUntil(
@@ -18,6 +18,14 @@ self.addEventListener("install", (event) => {
 
     // Force the waiting service worker to become the active service worker.
     self.skipWaiting();
+});
+
+self.addEventListener("activate", event => {
+    event.waitUntil((async () => {
+        const names = await caches.keys();
+        await Promise.all(names.filter(name => name.startsWith("offline-") && name !== CACHE_NAME).map(name => caches.delete(name)));
+        await self.clients.claim();
+    })());
 });
 
 self.addEventListener("fetch", (event) => {

@@ -169,7 +169,7 @@ Reeder Classic is a per-user theme for tablet and phone reading. It uses three p
 
 The server renders complete source, list and article panes. JavaScript swaps panes and preserves history and scroll positions, while normal links and forms continue to work without JavaScript. Swiping changes read or starred state, long-press opens row actions, and pull gestures refresh or navigate. `j`/`k` move between items, `s` stars, `l` saves for later, `a` marks a scope read, `g` fetches Reader View, and `?` lists the remaining Reeder shortcuts. The existing shortcuts remain unchanged in other themes.
 
-Run the browser suite with `make e2e`. It uses the checked-in Playwright package, `/ms-playwright` Chromium, local fixture feeds, and ports 8095–8096. The target stops its servers on exit.
+Run the browser suite with `make e2e`. It installs the checked-in dependency lock, uses Chromium from `PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`, local fixture feeds, and ports 8095–8096. Install a compatible Chromium headless shell there before running the target; `make e2e` does not download a browser. The target stops its servers on exit and keeps its artefacts below the project temporary root.
 
 ### Integrations
 

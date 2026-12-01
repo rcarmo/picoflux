@@ -20,7 +20,13 @@ trap cleanup EXIT INT TERM
 CGO_ENABLED=0 go build -buildmode=exe -o "$binary" .
 DATABASE_URL="$db" LISTEN_ADDR=127.0.0.1:8095 RUN_MIGRATIONS=1 CREATE_ADMIN=1 ADMIN_USERNAME=admin ADMIN_PASSWORD=test123 FETCHER_ALLOW_PRIVATE_NETWORKS=1 LOG_LEVEL=error "$binary" >"$run/app.log" 2>&1 & app_pid=$!
 (cd e2e && node fixture-server.mjs) >"$run/fixture.log" 2>&1 & fixture_pid=$!
-for _ in $(seq 1 200); do curl -fsS http://127.0.0.1:8095/ >/dev/null 2>&1 && curl -fsS http://127.0.0.1:8096/fixtures/main.xml >/dev/null 2>&1 && break; sleep .2; done
+ready=0
+for _ in $(seq 1 200); do
+  if ! kill -0 "$app_pid" 2>/dev/null || ! kill -0 "$fixture_pid" 2>/dev/null; then exit 1; fi
+  if curl -fsS http://127.0.0.1:8095/ >/dev/null 2>&1 && curl -fsS http://127.0.0.1:8096/fixtures/main.xml >/dev/null 2>&1; then ready=1; break; fi
+  sleep .2
+done
+[[ "$ready" == 1 ]] || exit 1
 cd e2e
 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright bun run test -- --workers=1 ${E2E_ARGS:-}
 cp ../reeder-*.png /work/picoflux-reeder-shots/S7/ 2>/dev/null || true

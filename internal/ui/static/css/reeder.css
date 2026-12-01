@@ -1620,3 +1620,14 @@ body > main.rc {
   :root[data-layout-pref="regular"] .rc-article { left:328px; width:calc(100% - 328px); transform:none; visibility:visible; }
 }
 .rc-sheet-close { position:sticky; top:0; margin-left:auto; z-index:1; }
+
+.rc-pane { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+.rc-top { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
+.rc-bar { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+
+@media (min-width: 700px) and (max-width: 1099px) {
+  :root[data-layout-pref="regular"] .rc[data-view="list"] .rc-article { visibility:hidden; transform:translateX(110%); pointer-events:none; }
+  :root[data-layout-pref="regular"] .rc[data-view="article"] .rc-sidebar { transform:translateX(-100%); visibility:hidden; pointer-events:none; }
+  :root[data-layout-pref="regular"] .rc[data-view="article"] .rc-list { left:0; width:328px; visibility:visible; transform:none; pointer-events:auto; }
+  :root[data-layout-pref="regular"] .rc[data-view="article"] .rc-article { left:328px; width:calc(100% - 328px); visibility:visible; transform:none; pointer-events:auto; }
+}

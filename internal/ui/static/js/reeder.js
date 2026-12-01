@@ -237,15 +237,15 @@
     const defaults = {
         swipeRight: "read", swipeLeft: "star", pullMarkAll: true, pullNav: true,
         appearance: "auto", layout: "auto", selStyle: "modern", grayFav: false, systemSize: false, size: "L", scale: 1, thumbs: "medium", favicons: true, excerpt: true, dimRead: true, group: true, askBefore: true, openNext: true, markAllPos: "left", markOnScroll: false, focus: false, articleFont: "system", justify: false, coloredLinks: false,
-        entryDirection: document.body.dataset.reederEntryDirection || "desc", markReadOnView: document.body.dataset.markAsReadOnView === "true",
+        entryDirection: document.body.dataset.reederEntryDirection || "desc", markReadOnView: document.body.dataset.reederMarkReadOnView === "true",
     };
     let settings;
     try { settings = {...defaults, ...JSON.parse(localStorage.getItem(settingsKey) || "{}")}; }
     catch (_) { settings = {...defaults}; }
-    const saveSettings = () => { try { localStorage.setItem(settingsKey, JSON.stringify(settings)); } catch (_) {} };
+    const saveSettings = () => { const device={...settings}; delete device.entryDirection; delete device.markReadOnView; try { localStorage.setItem(settingsKey, JSON.stringify(device)); } catch (_) {} };
     const csrf = () => document.body.dataset.csrfToken || "";
     const rows = () => [...document.querySelectorAll(".rc-row")];
-    const rowData = (row) => ({id: Number(row.dataset.entryId), url: row.querySelector(".rc-row-inner")?.href, title: row.querySelector(".rc-row-title")?.textContent.trim(), read: row.classList.contains("read"), starred: row.querySelector(".rc-row-time")?.textContent.includes("★")});
+    const rowData = (row) => ({id: Number(row.dataset.entryId), url: row.querySelector(".rc-row-inner")?.href, originalUrl: row.dataset.originalUrl, title: row.querySelector(".rc-row-title")?.textContent.trim(), read: row.classList.contains("read"), starred: row.querySelector(".rc-row-time")?.textContent.includes("★")});
     const boundRows = new WeakSet();
     const boundPulls = new WeakSet();
     const haptic = () => navigator.vibrate?.(8);
@@ -302,7 +302,9 @@
             if (data.starred) time.textContent = time.textContent.replace(/^\s*★\s*/, "");
             else time.prepend(document.createTextNode("★ "));
         }
-        toast(data.starred ? "Unstarred" : "Starred"); haptic(); refreshSourceCounts();
+        const articleStar = document.querySelector(`form[action$="/entry/star/${data.id}"] button`);
+        if (articleStar) { articleStar.classList.toggle("is-starred", !data.starred); articleStar.setAttribute("aria-label", data.starred ? "Star" : "Unstar"); articleStar.title = data.starred ? "Star" : "Unstar"; }
+        toast(data.starred ? "Unstarred" : "Starred"); haptic(); paneCache.clear(); refreshSourceCounts();
     }
 
     async function saveLater(row) {
@@ -377,6 +379,8 @@
     }
 
     function showListSettings() {
+        settings.entryDirection = document.body.dataset.reederEntryDirection || settings.entryDirection;
+        settings.markReadOnView = document.body.dataset.reederMarkReadOnView === "true";
         const sheet=openOverlay("dialog");sheet.classList.add("rc-settings-sheet");sheet.setAttribute("aria-modal","true");sheet.setAttribute("aria-label","Reeder settings");
         const heading=document.createElement("h2");heading.textContent="Display";sheet.append(heading);
         const fields=[
@@ -458,6 +462,7 @@
 
     function showRowMenu(row, position) {
         const sheet = openOverlay();
+        lastFocus = row.querySelector(".rc-row-inner") || row;
         const data = rowData(row);
         const canSave = Boolean(document.body.dataset.hasSaveEntry === "true" || document.querySelector('[action*="/entry/save/"]'));
         const defs = [
@@ -466,7 +471,7 @@
             ["Mark Above as Read", () => row.isConnected && batchRead(rows().slice(0, rows().indexOf(row)).map(r => rowData(r).id)).then(() => toast("Marked above as read"))],
             ["Mark Below as Read", () => row.isConnected && batchRead(rows().slice(rows().indexOf(row) + 1).map(r => rowData(r).id)).then(() => toast("Marked below as read"))],
             ...(canSave ? [["Read Later", () => saveLater(row)]] : []),
-            ["Open in Browser", () => window.open(data.url, "_blank", "noopener,noreferrer")],
+            ["Open in Browser", () => window.open(row.dataset.originalUrl || data.url, "_blank", "noopener,noreferrer")],
             ["Copy Link", async () => { await navigator.clipboard.writeText(data.url); toast("Link copied"); }],
             ["Share…", async () => { if (navigator.share) await navigator.share({title:data.title, url:data.url}); else { await navigator.clipboard.writeText(data.url); toast("Link copied"); } }],
         ];
@@ -479,7 +484,7 @@
             sheet.style.left = `${Math.max(12, Math.min(position.x, innerWidth - 290))}px`;
             sheet.style.top = `${Math.max(12, Math.min(position.y, innerHeight - sheet.offsetHeight - 12))}px`;
         }
-        requestAnimationFrame(() => sheet.querySelector("button")?.focus());
+        setTimeout(() => sheet.querySelector("button")?.focus(), 0);
     }
 
     function confirmMarkAll(form) {
@@ -577,6 +582,7 @@
                 row.classList.remove("armed","swiping-right","swiping-left");
                 if (gesture.moved || gesture.menu) suppressClickUntil = Date.now() + 350;
                 if (armed && background) action(background.dataset.action,row).catch(e => toast(e.message));
+                if (gesture.menu) setTimeout(() => document.querySelector(".rc-sheet button, .rc-sheet a")?.focus(), 0);
                 gesture = null;
             };
             row.addEventListener("pointerup", finish); row.addEventListener("pointercancel", event => { clearTimeout(longPress); if(gesture?.pointerId===event.pointerId){row.querySelector(".rc-row-inner").style.transform="";row.classList.remove("armed","swiping-right","swiping-left");gesture=null;} });
@@ -593,12 +599,17 @@
             if (event.touches.length !== 1 || event.target.closest("button,input,select")) return;
             gesture = {x:event.touches[0].clientX,y:event.touches[0].clientY,top:scroll.scrollTop<=1,bottom:scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-2,dy:0,startScroll:scroll.scrollTop,cancelled:false};
         }, {passive:true});
+        scroll.addEventListener("pointerdown", event => {
+            if (event.pointerType !== "touch" || event.target.closest("button,input,select")) return;
+            gesture = {x:event.clientX,y:event.clientY,top:scroll.scrollTop<=1,bottom:scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-2,dy:0,startScroll:scroll.scrollTop,cancelled:false,pointerId:event.pointerId};
+        });
         scroll.addEventListener("touchmove", event => {
             if (!gesture) return;
-            const dy = event.touches[0].clientY - gesture.y;
-            if (scroll.scrollTop !== gesture.startScroll && Math.abs(dy) < 80) { gesture.cancelled=true; gesture.dy=0; return; }
-            if ((gesture.top && dy < 0) || (gesture.bottom && dy > 0)) { gesture.cancelled=true; return; }
-            gesture.dy = dy;
+            const y = event.touches[0]?.clientY ?? event.clientY;
+            const dy = y - gesture.y;
+            const outward = (gesture.top && dy > 0) || (gesture.bottom && dy < 0);
+            if (!outward) { gesture.cancelled=true; return; }
+            gesture.cancelled=false; gesture.dy = dy;
             const valid = (gesture.top && dy > 24) || (gesture.bottom && dy < -24);
             if (!valid) return;
             event.preventDefault();
@@ -607,17 +618,55 @@
             if (!indicator) { indicator=document.createElement("div");indicator.className="rc-pull-indicator";scroll.prepend(indicator); }
             indicator.classList.toggle("armed",distance>=64);indicator.textContent = distance>=64 ? (dy>0 ? "Release to refresh / previous" : "Release to continue") : (dy>0 ? "Pull to refresh / previous" : "Pull to continue");
         }, {passive:false});
-        scroll.addEventListener("touchend", () => {
+        scroll.addEventListener("pointermove", event => {
+            if (!gesture || event.pointerType !== "touch" || gesture.pointerId !== event.pointerId) return;
+            const y = event.clientY;
+            const dy = y - gesture.y;
+            const outward = (gesture.top && dy > 0) || (gesture.bottom && dy < 0);
+            if (!outward) { gesture.cancelled=true; return; }
+            gesture.cancelled=false; gesture.dy = dy;
+            const valid = (gesture.top && dy > 24) || (gesture.bottom && dy < -24);
+            if (!valid) return;
+            if (event.pointerType === "touch") { event.preventDefault(); }
+            const distance = Math.min(100, Math.abs(dy)*.5);
+            let indicator = scroll.querySelector(".rc-pull-indicator");
+            if (!indicator) { indicator=document.createElement("div");indicator.className="rc-pull-indicator";scroll.prepend(indicator); }
+            indicator.classList.toggle("armed",distance>=64);indicator.textContent = distance>=64 ? (dy>0 ? "Release to refresh / previous" : "Release to continue") : (dy>0 ? "Pull to refresh / previous" : "Pull to continue");
+        }, {passive:false});
+        scroll.addEventListener("pointerup", event => {
+            if (!gesture || event.pointerType !== "touch" || gesture.pointerId !== event.pointerId) return;
             if (!gesture) return;
-            const dy=gesture.dy, armed=Math.min(100,Math.abs(dy)*.5)>=64, top=gesture.top;scroll.querySelector(".rc-pull-indicator")?.remove();gesture=null;
-            if (!armed || gesture.cancelled) return;
-            if (kind === "list" && top) refreshCurrentList();
+            const state = gesture;
+            gesture = null;
+            const dy=state.dy, armed=Math.min(100,Math.abs(dy)*.5)>=64, top=state.top;
+            scroll.querySelector(".rc-pull-indicator")?.remove();
+            if (!armed || state.cancelled) return;
+            if (kind === "list" && top) refreshCurrentList(true);
             else if (kind === "list" && settings.pullMarkAll && document.querySelector(".rc-list form[action$='mark-all-as-read']")) requestMarkAll();
             else if (kind === "article" && settings.pullNav) navigateNeighbour(top ? "previous" : "next");
         }, {passive:true});
+        const commitPull = () => {
+            if (!gesture) return;
+            const state = gesture;
+            gesture = null;
+            const dy=state.dy, armed=Math.min(100,Math.abs(dy)*.5)>=64, top=state.top;
+            scroll.querySelector(".rc-pull-indicator")?.remove();
+            if (!armed || state.cancelled) return;
+            if (kind === "list" && top) refreshCurrentList(true);
+            else if (kind === "list" && settings.pullMarkAll && document.querySelector(".rc-list form[action$='mark-all-as-read']")) requestMarkAll();
+            else if (kind === "article" && settings.pullNav) navigateNeighbour(top ? "previous" : "next");
+        };
+        scroll.addEventListener("touchend", commitPull, {passive:true});
     }
 
-    function refreshCurrentList() {
+    function refreshCurrentList(scopeOnly = false) {
+        if (!scopeOnly) {
+            const base = document.body.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
+            fetch(base + "/feeds/refresh", {method:"POST", headers:{"X-Csrf-Token":csrf()}})
+                .then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return navigate(location.href, "replace"); })
+                .then(() => toast("Up to date"), e => toast(e.message));
+            return;
+        }
         const current = document.querySelector(".rc-source-list .selected");
         let url = "/feeds/refresh";
         if (current?.href.includes("/feed/")) { const id=current.href.match(/\/feed\/(\d+)/)?.[1]; if(id) url=`/feed/${id}/refresh`; }
@@ -711,7 +760,7 @@
         case"Escape":case".":case"ArrowLeft":if(article)clickSelector("[data-pane=article] .rc-top [data-nav=close]");else navigate("/sources");break;case"ArrowRight":window.history.forward();break;
         case" ":if(article){document.querySelector("[data-pane=article] .rc-scroll")?.scrollBy({top:(event.shiftKey?-1:1)*innerHeight*.85,behavior:"smooth"});}else handled=false;break;
         case"1":navigateFilter("starred");break;case"2":navigateFilter("unread");break;case"3":navigateFilter("all");break;
-        case"n":moveSource(1);break;case"p":moveSource(-1);break;case"r":refreshCurrentList();break;case"R":refreshCurrentList(true);break;
+        case"n":moveSource(1);break;case"p":moveSource(-1);break;case"r":refreshCurrentList(false);break;case"R":refreshCurrentList(true);break;
         case"u":navigate("/sources");break;case"/":document.querySelector(".rc-search-inline input")?.focus();break;case"+":navigate("/subscribe");break;case"?":openKeyboardOverlay();break;default:handled=false;}
         if(handled)event.preventDefault();
     });

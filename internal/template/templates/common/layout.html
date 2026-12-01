@@ -87,6 +87,7 @@
         data-has-save-entry="{{ if .hasSaveEntry }}true{{ else }}false{{ end }}"
         data-entry-swipe="{{ if .user.EntrySwipe }}true{{ else }}false{{ end }}"
         data-reeder-entry-direction="{{ .user.EntryDirection }}"
+        data-reeder-mark-read-on-view="{{ .user.MarkReadOnView }}"
     {{ end }}>
 
     {{ if eq .theme "reeder" }}

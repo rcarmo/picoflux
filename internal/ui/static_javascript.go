@@ -37,6 +37,9 @@ func (h *handler) showJavascript(w http.ResponseWriter, r *http.Request) {
 		contents = append([]byte(strings.Clone(licensePrefix)), contents...)
 		contents = append(contents, []byte(licenseSuffix)...)
 
+		if filename == "service-worker.js" {
+			b.WithHeader("Service-Worker-Allowed", h.routePath("/"))
+		}
 		b.WithHeader("Content-Type", "text/javascript; charset=utf-8")
 		b.WithBodyAsBytes(contents)
 		b.Write()

@@ -18,8 +18,8 @@
                 {{ $entry := . }}
                 {{ $day := dayGroup $.user.Timezone .Date }}
                 {{ if ne $day $lastDay }}<h2 class="rc-day">{{ $day }}</h2>{{ $lastDay = $day }}{{ end }}
-                <article class="rc-row{{ if eq $.reederSelectedEntryID .ID }} selected{{ end }}{{ if eq .Status "read" }} read{{ end }}" data-entry-id="{{ .ID }}">
-                    <a class="rc-row-inner" href="{{ routePath "%s%d" $.reederEntryPrefix .ID }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}">
+                <article class="rc-row{{ if eq $.reederSelectedEntryID .ID }} selected{{ end }}{{ if eq .Status "read" }} read{{ end }}" data-entry-id="{{ .ID }}" data-original-url="{{ .URL | untrustedURL }}">
+                    <a class="rc-row-inner" tabindex="0" href="{{ routePath "%s%d" $.reederEntryPrefix .ID }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}">
                         {{ if ne .Feed.Icon.IconID 0 }}<img class="rc-fav" src="{{ routePath "/feed-icon/%s" .Feed.Icon.ExternalIconID }}" width="20" height="20" loading="lazy" alt="">{{ else }}<span class="rc-fav rc-fav-fallback" aria-hidden="true">{{ firstRune .Feed.Title }}</span>{{ end }}
                         <span class="rc-row-meta"><span class="rc-row-src">{{ .Feed.Title }}</span><span class="rc-row-time">{{ if .Starred }}★ {{ end }}<time datetime="{{ isodate .Date }}">{{ entryListTime $.user.Timezone .Date }}</time></span></span>
                         <h2 class="rc-row-title">{{ .Title }}</h2>

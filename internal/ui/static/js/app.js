@@ -1280,7 +1280,8 @@ function initializeServiceWorker() {
         if (serviceWorkerURL) {
             const ttpolicy = trustedTypes.createPolicy('url', {createScriptURL: src => src});
             navigator.serviceWorker.register(ttpolicy.createScriptURL(serviceWorkerURL), {
-                type: "module"
+                type: "module",
+                scope: serviceWorkerURL.slice(0, serviceWorkerURL.indexOf("/js/")) + "/"
             }).catch((error) => {
                 console.error("Service Worker registration failed:", error);
             });
