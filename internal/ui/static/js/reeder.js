@@ -15,6 +15,7 @@
     let sourceRefreshTimer = 0;
     let renderedURL = location.pathname + location.search;
     let loadingTimer = 0;
+    let navigationGeneration = 0;
 
     const paneNames = ["sources", "list", "article"];
     let currentNavigationPanes = paneNames;
@@ -45,6 +46,22 @@
                 }
             }));
         } catch (_) { /* corrupt or unavailable */ }
+    }
+
+    function updatePaneActivation(view, animate = false) {
+        const visible = innerWidth >= 1100 ? ["sources","list","article"] : innerWidth >= 700 ? (view === "article" ? ["list","article"] : ["sources","list"]) : [view];
+        for (const name of paneNames) {
+            const element = pane(name);
+            if (!element) continue;
+            const active = visible.includes(name);
+            element.classList.toggle("rc-pane-active", active);
+            if (animate && active) {
+                element.classList.add("rc-pane-entering");
+                const end = () => { element.classList.remove("rc-pane-entering"); element.removeEventListener("transitionend", end); };
+                element.addEventListener("transitionend", end, {once:true});
+                requestAnimationFrame(end);
+            }
+        }
     }
 
     function paneStateSignature(element) {
@@ -101,6 +118,7 @@
             if (current.innerHTML !== next.innerHTML) current.replaceWith(next);
         }
         root.dataset.view = nextRoot.dataset.view;
+        updatePaneActivation(root.dataset.view, true);
         document.title = doc.title;
         if (mode === "push" && currentURL() !== url) history.pushState({reeder: true}, "", url);
         if (mode === "replace") history.replaceState({reeder: true}, "", url);
@@ -110,41 +128,50 @@
         restoreScroll(url);
     }
 
-    function finishLoading() {
+    function finishLoading(generation) {
+        if (generation !== navigationGeneration) return;
         clearTimeout(loadingTimer);
         loadingTimer = 0;
-        requestAnimationFrame(() => root.classList.remove("rc-loading"));
+        requestAnimationFrame(() => { if (generation === navigationGeneration) root.classList.remove("rc-loading"); });
     }
 
     async function fetchDocument(url, options = {}, channel = "navigation") {
         const holder = channel === "source" ? {get: () => sourceController, set: value => sourceController = value} : channel === "mutation" ? {get: () => mutationController, set: value => mutationController = value} : {get: () => navigationController, set: value => navigationController = value};
         holder.get()?.abort();
         holder.set(new AbortController());
-        if (channel === "navigation") loadingTimer = setTimeout(() => root.classList.add("rc-loading"), 120);
+        const generation = channel === "navigation" ? navigationGeneration : 0;
+        if (channel === "navigation") loadingTimer = setTimeout(() => { if (generation === navigationGeneration) root.classList.add("rc-loading"); }, 120);
         const response = await fetch(url, {credentials: "same-origin", signal: holder.get().signal, ...options});
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response;
     }
 
     async function navigate(url, mode = "push") {
+        const generation = ++navigationGeneration;
+        clearTimeout(loadingTimer);
+        loadingTimer = 0;
+        root.classList.remove("rc-loading");
         window.dispatchEvent(new CustomEvent("picoflux:reeder:before-navigate"));
         const target = new URL(url, location.href);
         if (target.origin !== location.origin) return location.assign(target.href);
         try {
             const beforeState = sourceStateForURL(currentURL());
             const targetState = sourceStateForURL(target.href);
-            const panes = target.pathname.endsWith("/sources") ? "all" : "list,article";
+            const targetIsEntry = target.pathname.includes("/entry/");
+            const currentIsEntry = root.dataset.view === "article";
+            const panes = target.pathname.endsWith("/sources") ? "all" : targetIsEntry && (mode === "push" || currentIsEntry) ? "article" : "list,article";
             currentNavigationPanes = panes === "all" ? paneNames : panes.split(",");
             const response = await fetchDocument(target.href, {headers: {"X-Reeder-Panes": panes}});
             if (response.redirected && new URL(response.url).pathname === "/") throw new Error("authentication redirect");
             const doc = parseDocument(await response.text());
             await new Promise(requestAnimationFrame);
+            if (generation !== navigationGeneration) return;
             applyDocument(doc, target.pathname + target.search, mode);
-            finishLoading();
+            finishLoading(generation);
             if (beforeState.filter !== targetState.filter || beforeState.scope !== targetState.scope) refreshSources(target.href);
         } catch (error) {
-            finishLoading();
-            if (error.name !== "AbortError") location.assign(target.href);
+            finishLoading(generation);
+            if (error.name !== "AbortError" && generation === navigationGeneration) location.assign(target.href);
         }
     }
 
@@ -847,5 +874,7 @@
     });
 
 
+    updatePaneActivation(root.dataset.view);
+    window.addEventListener("resize", () => updatePaneActivation(root.dataset.view));
     initializeS5(root);
 })();

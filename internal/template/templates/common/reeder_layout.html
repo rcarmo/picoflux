@@ -95,13 +95,13 @@
 
 {{ define "reeder_body" }}
 <main class="rc" data-layout="auto" data-view="{{ .reederView }}" data-panes="{{ if .reederPanes }}{{ .reederPanes }}{{ else }}all{{ end }}">
-    <aside class="rc-pane rc-sidebar" data-pane="sources" aria-label="{{ t "menu.feeds" }}">
+    {{ if or (eq .reederPanes "all") (contains .reederPanes "sources") }}<aside class="rc-pane rc-sidebar" data-pane="sources" aria-label="{{ t "menu.feeds" }}">
         <header class="rc-top"><a class="rc-btn" href="{{ routePath "/settings" }}" aria-label="{{ t "menu.settings" }}">{{ icon "chevron-left" }}</a><span class="rc-top-title">picoflux</span><span class="rc-spacer"></span><a class="rc-btn" href="{{ routePath "/subscribe" }}" aria-label="{{ t "menu.add_feed" }}">{{ icon "add-feed" }}</a></header>
         <div class="rc-scroll">{{ with .reederSources }}{{ template "reeder_sources" dict "sources" . }}{{ end }}</div>
-    </aside>
-    <section class="rc-pane rc-list" data-pane="list" aria-label="{{ t "menu.entries" }}">{{ if .reederList }}{{ template "reeder_list" . }}{{ end }}</section>
-    <section class="rc-pane rc-article" data-pane="article">
+    </aside>{{ end }}
+    {{ if or (eq .reederPanes "all") (contains .reederPanes "list") }}<section class="rc-pane rc-list" data-pane="list" aria-label="{{ t "menu.entries" }}">{{ if .reederList }}{{ template "reeder_list" . }}{{ end }}</section>{{ end }}
+    {{ if or (eq .reederPanes "all") (contains .reederPanes "article") }}<section class="rc-pane rc-article" data-pane="article">
         {{ if .entry }}{{ template "reeder_article" . }}{{ else if not .reederList }}<div class="rc-pane-content rc-main"><header class="rc-top"><a class="rc-btn rc-back" href="{{ routePath "/unread" }}">{{ icon "chevron-left" }}</a><span class="rc-spacer"></span><a class="rc-btn" href="{{ routePath "/settings" }}">{{ icon "settings" }}</a></header><div class="rc-scroll">{{ template "page_header" . }}<div id="main">{{ template "content" . }}</div></div></div>{{ else }}<div class="rc-empty">{{ t "alert.no_entry" }}</div>{{ end }}
-    </section>
+    </section>{{ end }}
 </main>
 {{ end }}

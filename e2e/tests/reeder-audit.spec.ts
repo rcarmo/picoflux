@@ -119,6 +119,19 @@ test.describe("audit regressions", () => {
     await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "all");
   });
 
+  test("aborted slow navigation cannot leave the loader visible", async ({ page }) => {
+    await setup(page);
+    const firstHref = await page.locator(".rc-row-inner").first().getAttribute("href");
+    const secondHref = await page.locator(".rc-row-inner").nth(1).getAttribute("href");
+    await page.route(`**${firstHref}`, async route => { await new Promise(resolve => setTimeout(resolve, 350)); try { await route.continue(); } catch {} });
+    await page.evaluate(async href => { void (window as any).picofluxReederNavigate(href); }, firstHref);
+    await page.waitForTimeout(160);
+    await page.evaluate(async href => { await (window as any).picofluxReederNavigate(href); }, secondHref);
+    await expect(page).toHaveURL(new RegExp(`${secondHref}$`));
+    await page.waitForTimeout(400);
+    await expect(page.locator(".rc")).not.toHaveClass(/rc-loading/);
+  });
+
   test("whole row opens article from padding, excerpt and thumbnail", async ({ page }) => {
     const feedURL = await setup(page);
     const feedID = feedURL.match(/\/feed\/(\d+)/)?.[1];

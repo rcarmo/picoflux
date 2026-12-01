@@ -228,6 +228,10 @@ type reederPagination struct {
 }
 
 func prepareReederEntryList(v *view, user *model.User, store *storage.Storage, layout reederLayout) {
+	panes, _ := reederPanes(v.r)
+	if panes != "all" && !slices.Contains(strings.Split(panes, ","), "list") {
+		return
+	}
 	if layout.selectedEntry == 0 {
 		return
 	}
