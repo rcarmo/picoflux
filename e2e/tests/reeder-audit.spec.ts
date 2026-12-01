@@ -202,29 +202,34 @@ test.describe("audit regressions", () => {
   });
 
   test("lost accepted toolbar response reconciles without relying on acknowledgement", async ({ page }) => {
-    await setup(page);
-    await page.goto("/entries/all");
-    const row = page.locator(".rc-row").first();
+    const rows = await uniqueFeedRows(page);
+    const row = rows.first();
     const id = Number(await row.getAttribute("data-entry-id"));
-    if ((await row.locator(".rc-row-time").textContent())?.includes("★")) {
-      await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
-      await page.reload();
-    }
-    await page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-inner`).click();
+    const article = await row.locator(".rc-row-inner").getAttribute("href");
+    if (!article || !id) throw new Error("fresh feed article is missing");
+    await setEntryStarred(page, id, false);
+    await page.goto(article);
+    const form = page.locator(`.rc-article form[action$="/entry/star/${id}"]`);
+    await expect(form).toHaveCount(1);
 
-    let accepted!: () => void;
-    const acceptedGate = new Promise<void>(resolve => accepted = resolve);
+    let committed = false;
     await page.route(`**/entry/star/${id}`, async route => {
-      const response = await route.fetch();
-      accepted();
-      await route.fulfill({status:response.status(), contentType:"application/json", headers:response.headers(), body:"{"});
+      const response = await route.fetch({timeout:5000});
+      committed = response.ok() && (await response.json()).starred === true;
+      await route.abort("failed");
     });
-    await page.locator(".rc-article form[action*='/entry/star/']").evaluate((form: HTMLFormElement) => form.requestSubmit());
-    await acceptedGate;
-    await page.waitForTimeout(100);
-    void page.goBack();
+    const failed = page.waitForEvent("requestfailed", {predicate:request => request.method() === "POST" && request.url().endsWith(`/entry/star/${id}`), timeout:5000});
+    await form.evaluate((element: HTMLFormElement) => element.requestSubmit());
+    await failed;
+    await expect.poll(() => committed, {timeout:5000}).toBe(true);
+    expect(await serverListContains(page, "/starred", id)).toBe(true);
+
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(/\/feed\/\d+\/entries\/all$/);
     await expect(page.locator(".rc")).toHaveAttribute("data-view", "list");
-    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+    const listRow = page.locator(`.rc-row[data-entry-id="${id}"]`);
+    await expect(listRow).toBeVisible();
+    await expect(listRow.locator(".rc-row-time")).toContainText("★");
   });
 
   test("direct article write reconciles a newly committed cross-scope list", async ({ page }) => {
