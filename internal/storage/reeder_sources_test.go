@@ -74,6 +74,30 @@ func TestReederSourcesCountsAndHierarchy(t *testing.T) {
 	if feedSource.Unread != 1 || feedSource.Starred != 2 || feedSource.Total != 2 || !feedSource.ParsingError {
 		t.Errorf("feed A source = %+v", feedSource)
 	}
+
+	hiddenCategory, err := store.CreateCategory(user.ID, &model.CategoryCreationRequest{Title: "Hidden Folder", HideGlobally: true})
+	if err != nil {
+		t.Fatalf("create hidden category: %v", err)
+	}
+	hiddenFeed := createFeedInCategory(t, store, user, hiddenCategory, "Hidden feed", "https://example.com/hidden.xml")
+	hiddenUnread := insertEntry(t, store, user, hiddenFeed, "hidden-unread", "Hidden", "body", now)
+	if err := store.SetEntriesStarredState(user.ID, []int64{hiddenUnread.ID}, true); err != nil {
+		t.Fatalf("star hidden entry: %v", err)
+	}
+
+	sources, err = store.ReederSources(user.ID)
+	if err != nil {
+		t.Fatalf("ReederSources with hidden feed: %v", err)
+	}
+	if sources.Unread != 2 {
+		t.Errorf("global unread = %d, want 2 excluding hidden category", sources.Unread)
+	}
+	if sources.Starred != 3 || sources.Total != 5 {
+		t.Errorf("global all/starred = %d/%d, want 5/3", sources.Total, sources.Starred)
+	}
+	if got := categoryByTitle(t, sources, "Hidden Folder"); got.Unread != 1 {
+		t.Errorf("hidden folder unread = %d, want 1 for per-folder count", got.Unread)
+	}
 }
 
 func createFeedInCategory(t *testing.T, store *Storage, user *model.User, category *model.Category, title, feedURL string) *model.Feed {

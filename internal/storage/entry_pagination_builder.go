@@ -139,32 +139,33 @@ func (e *entryPaginationBuilder) Entries() (*model.Entry, *model.Entry, error) {
 
 	tx.Commit()
 
-	if e.direction == "desc" {
-		return nextEntry, prevEntry, nil
-	}
-
 	return prevEntry, nextEntry, nil
 }
 
 func (e *entryPaginationBuilder) getPrevNextID(tx *sql.Tx) (prevID int64, nextID int64, err error) {
+	direction := "ASC"
+	if strings.EqualFold(e.direction, "desc") {
+		direction = "DESC"
+	}
+
 	cte := `
 		WITH entry_pagination AS (
 			SELECT
 				e.id,
-				lag(e.id) over (order by e.%[1]s asc, e.created_at asc, e.id desc) as prev_id,
-				lead(e.id) over (order by e.%[1]s asc, e.created_at asc, e.id desc) as next_id
+				lag(e.id) over (order by e.%[1]s %[4]s, e.id %[4]s) as prev_id,
+				lead(e.id) over (order by e.%[1]s %[4]s, e.id %[4]s) as next_id
 			FROM entries AS e
 			JOIN feeds AS f ON f.id=e.feed_id
 			JOIN categories c ON c.id = f.category_id
 			WHERE %[2]s
-			ORDER BY e.%[1]s asc, e.created_at asc, e.id desc
+			ORDER BY e.%[1]s %[4]s, e.id %[4]s
 		)
 		SELECT prev_id, next_id FROM entry_pagination AS ep WHERE %[3]s;
 	`
 
 	subCondition := strings.Join(e.conditions, " AND ")
 	finalCondition := "ep.id = $" + strconv.Itoa(len(e.args)+1)
-	query := fmt.Sprintf(cte, e.order, subCondition, finalCondition)
+	query := fmt.Sprintf(cte, e.order, subCondition, finalCondition, direction)
 	e.args = append(e.args, e.entryID)
 
 	var pID, nID sql.NullInt64

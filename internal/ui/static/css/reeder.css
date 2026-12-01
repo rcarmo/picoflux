@@ -1420,3 +1420,8 @@ body:has(> .rc) {
     .rc:has(.rc-main) .rc-list { display: none; }
     .rc:has(.rc-main) .rc-article { left: var(--rc-sidebar-w); }
 }
+
+.entry header h1 a:focus-visible,
+.entry header h1 a:hover {
+    color: var(--rc-interaction);
+}

@@ -46,6 +46,7 @@ func TestReederStylesheetBundle(t *testing.T) {
 		[]byte(".item-status-read .item-title a{color:var(--rc-read-title)"),
 		[]byte(".item-meta .item-meta-icons li :is(a,button):is(:focus,:focus-visible){color:var(--rc-interaction)"),
 		[]byte(".entry-content a:hover{color:var(--rc-interaction)"),
+		[]byte(".entry header h1 a:focus-visible,.entry header h1 a:hover{color:var(--rc-interaction)"),
 		[]byte("html a,html a:hover,html a:focus,html .icon{color:#000}"),
 		[]byte(".item-meta-icons .icon-label{position:absolute"),
 		[]byte("clip-path:inset(50%)"),

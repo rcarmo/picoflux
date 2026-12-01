@@ -19,6 +19,10 @@ func (h *handler) showFeedEntriesStarredPage(w http.ResponseWriter, r *http.Requ
 	}
 
 	feedID := request.RouteInt64Param(r, "feedID")
+	if feedID <= 0 {
+		response.HTMLNotFound(w, r)
+		return
+	}
 	feed, err := h.store.FeedByID(user.ID, feedID)
 	if err != nil {
 		response.HTMLServerError(w, r, err)

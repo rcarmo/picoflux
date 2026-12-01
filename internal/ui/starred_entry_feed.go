@@ -21,6 +21,10 @@ func (h *handler) showStarredFeedEntryPage(w http.ResponseWriter, r *http.Reques
 
 	feedID := request.RouteInt64Param(r, "feedID")
 	entryID := request.RouteInt64Param(r, "entryID")
+	if feedID <= 0 || entryID <= 0 {
+		response.HTMLNotFound(w, r)
+		return
+	}
 	entry, err := h.store.NewEntryQueryBuilder(user.ID).
 		WithFeedID(feedID).
 		WithEntryIDs(entryID).

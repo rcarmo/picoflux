@@ -20,6 +20,10 @@ func (h *handler) showAllEntryPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	entryID := request.RouteInt64Param(r, "entryID")
+	if entryID <= 0 {
+		response.HTMLNotFound(w, r)
+		return
+	}
 	entry, err := h.store.NewEntryQueryBuilder(user.ID).
 		WithEntryIDs(entryID).
 		GetEntry()

@@ -81,6 +81,43 @@ func TestReederAllEntryMarksReadAndBuildsPagination(t *testing.T) {
 	}
 }
 
+func TestReederStarredFeedEntryRejectsInvalidScope(t *testing.T) {
+	fixture := newReederRouteFixture(t)
+	entry := fixture.entries[0]
+
+	for _, test := range []struct {
+		name   string
+		params map[string]string
+	}{
+		{"malformed feed", map[string]string{"feedID": "nope", "entryID": int64String(entry.ID)}},
+		{"zero feed", map[string]string{"feedID": "0", "entryID": int64String(entry.ID)}},
+		{"malformed entry", map[string]string{"feedID": int64String(fixture.feed.ID), "entryID": "nope"}},
+		{"zero entry", map[string]string{"feedID": int64String(fixture.feed.ID), "entryID": "0"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			page := fixture.request(t, "GET", "/starred/feed/x/entry/y", test.params)
+			fixture.h.showStarredFeedEntryPage(page.recorder, page.request)
+			if page.recorder.Code != 404 {
+				t.Errorf("status = %d, want 404", page.recorder.Code)
+			}
+			fetched, err := fixture.store.NewEntryQueryBuilder(fixture.user.ID).WithEntryIDs(entry.ID).GetEntry()
+			if err != nil {
+				t.Fatalf("fetch entry: %v", err)
+			}
+			if fetched.Status != "unread" {
+				t.Errorf("entry mutated to %q after rejected scope", fetched.Status)
+			}
+		})
+	}
+
+	otherFeedID := fixture.feed.ID + 9999
+	page := fixture.request(t, "GET", "/starred/feed/wrong/entry/selected", map[string]string{"feedID": strconv.FormatInt(otherFeedID, 10), "entryID": strconv.FormatInt(entry.ID, 10)})
+	fixture.h.showStarredFeedEntryPage(page.recorder, page.request)
+	if page.recorder.Code != 404 {
+		t.Errorf("wrong-feed status = %d, want 404", page.recorder.Code)
+	}
+}
+
 func TestReederStarredFeedEntryUsesStarredPagination(t *testing.T) {
 	fixture := newReederRouteFixture(t)
 	entry := fixture.entries[0]
