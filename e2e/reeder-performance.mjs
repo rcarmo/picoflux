@@ -1,11 +1,29 @@
 import { chromium } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
 const outputPath = process.env.REEDER_PERF_RESULT || "/tmp/reeder-performance.json";
 const cpuRate = 4;
 const samples = Number(process.env.REEDER_PERF_SAMPLES || 7);
 const launchOptions = {headless:true};
-if (process.env.REEDER_CHROMIUM_EXECUTABLE) launchOptions.executablePath = process.env.REEDER_CHROMIUM_EXECUTABLE;
+if (process.env.REEDER_CHROMIUM_EXECUTABLE) {
+  launchOptions.executablePath = process.env.REEDER_CHROMIUM_EXECUTABLE;
+} else {
+  const expected = chromium.executablePath();
+  if (existsSync(expected)) launchOptions.executablePath = expected;
+  else if (process.env.PLAYWRIGHT_BROWSERS_PATH) {
+    const candidates = readdirSync(process.env.PLAYWRIGHT_BROWSERS_PATH, {withFileTypes:true})
+      .filter(entry => entry.isDirectory() && entry.name.startsWith("chromium_headless_shell-"))
+      .sort((a,b) => b.name.localeCompare(a.name, undefined, {numeric:true}))
+      .map(entry => [
+        join(process.env.PLAYWRIGHT_BROWSERS_PATH, entry.name, "chrome-headless-shell-linux64", "chrome-headless-shell"),
+        join(process.env.PLAYWRIGHT_BROWSERS_PATH, entry.name, "chrome-linux", "headless_shell"),
+      ]).flat();
+    const executable = candidates.find(existsSync);
+    if (executable) launchOptions.executablePath = executable;
+  }
+}
 const browser = await chromium.launch(launchOptions);
 
 async function login(page) {

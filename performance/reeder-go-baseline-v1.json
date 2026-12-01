@@ -1,27 +1,31 @@
 {
-  "schema": "reeder-go-v1/51fe80a2",
+  "schema": "reeder-go-v1/66e37597",
   "measured": "2026-12-01",
+  "calibrationRuns": 2,
   "cpu": "Intel i5-1340P, GOMAXPROCS=2",
   "command": "make perf-reeder-go",
   "benchmarks": {
     "BenchmarkReederPrefixAll": {
-      "medianNS": 9887558,
-      "medianBytes": 795567,
+      "calibrationRunMediansNS": [11385092, 14382748],
+      "medianNS": 12883920,
+      "medianBytes": 795500,
       "medianAllocs": 7969,
       "maxNS": 22000000,
       "maxBytes": 860000,
       "maxAllocs": 8400
     },
     "BenchmarkReederPrefixUnread": {
-      "medianNS": 8643225,
-      "medianBytes": 795758,
+      "calibrationRunMediansNS": [8945361, 11248967],
+      "medianNS": 10097164,
+      "medianBytes": 795864,
       "medianAllocs": 7975,
       "maxNS": 17000000,
       "maxBytes": 860000,
       "maxAllocs": 8400
     },
     "BenchmarkReederSourcesWarm": {
-      "medianNS": 9141,
+      "calibrationRunMediansNS": [8657, 14930],
+      "medianNS": 11794,
       "medianBytes": 32992,
       "medianAllocs": 4,
       "maxNS": 20000,
@@ -29,9 +33,10 @@
       "maxAllocs": 5
     },
     "BenchmarkReederListPaneRoute": {
-      "medianNS": 16628276,
-      "medianBytes": 6988727,
-      "medianAllocs": 41935,
+      "calibrationRunMediansNS": [15396998, 21978427],
+      "medianNS": 18687713,
+      "medianBytes": 6992187,
+      "medianAllocs": 41984,
       "maxNS": 35000000,
       "maxBytes": 7700000,
       "maxAllocs": 45000

@@ -14,25 +14,25 @@ make perf-reeder-browser
 
 `make perf-reeder-go` uses a deterministic 150-feed/3,000-entry SQLite fixture for All and Unread 150-row prefix queries, a warm 150-feed source clone, and a 180-entry Reeder route fixture rendered as 150 list rows. Every acceptance sample uses the same CPU and 4 KiB heap profiling settings; the medians therefore include fixed profiler overhead and must only be compared with baselines from this target. The byte and allocation limits catch query/rendering-shape regressions even when timing is noisy. Run artifacts and matching CPU/heap profiles remain below the project's portable temporary root under `runs/performance/`.
 
-Version `reeder-go-v1/51fe80a2` records these local medians and ceilings in `performance/reeder-go-baseline-v1.json` (Intel i5-1340P, Go 1.27.4, `GOMAXPROCS=2`):
+Version `reeder-go-v1/66e37597` records the average of two five-sample run medians and the ceilings in `performance/reeder-go-baseline-v1.json` (Intel i5-1340P, Go 1.27.4, `GOMAXPROCS=2`):
 
 | Workload | Measured median | Failure ceiling |
 |---|---:|---:|
-| All prefix | 9.89 ms | 22 ms |
-| Unread prefix | 8.64 ms | 17 ms |
-| Warm sources | 9.14 us | 20 us |
-| 150-row partial list route | 16.63 ms | 35 ms |
+| All prefix | 12.88 ms | 22 ms |
+| Unread prefix | 10.10 ms | 17 ms |
+| Warm sources | 11.79 us | 20 us |
+| 150-row partial list route | 18.69 ms | 35 ms |
 
 `make perf-reeder-browser` subscribes to the generated 240-item `perf.xml` endpoint, verifies at least 100 rendered rows, applies CDP 4x CPU throttling, and measures phone 393x852 and tablet 834x900 independently. Playwright resolves its installed browser normally; `PLAYWRIGHT_BROWSERS_PATH` overrides the install root and `REEDER_CHROMIUM_EXECUTABLE` accepts a specific executable. Each list→article and article→Back transition reports its own **two-rAF completion**, long tasks, dropped frames inferred from rAF gaps, worst frame gap, and non-recent-input CLS. The first gap starts at the transition trigger; observers are drained before disconnect, and an unsettled transition fails after 15 seconds. Seven samples run after one warm-up pair. The gate deliberately uses observed per-transition p95 ceilings rather than a universal 100 ms target: tablet pane work did not reliably fit 100 ms in three calibration runs, while tablet Back did.
 
-Version `reeder-browser-v1/51fe80a2` is stored in `performance/reeder-browser-baseline-v1.json` and was calibrated from three seven-sample runs. Median-of-run p95 calibration and ceilings were:
+Version `reeder-browser-v1/66e37597` is stored in `performance/reeder-browser-baseline-v1.json` and was calibrated at the integrated P2d fix HEAD from three seven-sample runs. Median-of-run p95 calibration and ceilings were:
 
 | Profile/transition | Measured median p95 | Failure p95 |
 |---|---:|---:|
-| Phone pane | 92.8 ms | 150 ms |
-| Phone Back | 85.0 ms | 110 ms |
-| Tablet pane | 101.7 ms | 160 ms |
-| Tablet Back | 56.9 ms | 90 ms |
+| Phone pane | 71.0 ms | 150 ms |
+| Phone Back | 65.5 ms | 110 ms |
+| Tablet pane | 85.4 ms | 160 ms |
+| Tablet Back | 43.2 ms | 90 ms |
 
 Frame gaps are capped at 90 ms, dropped frames at four per transition, long tasks at two per transition, phone CLS at 0.10, and tablet CLS at 0.50. These budgets allow observed headless-host variance without hiding sustained work or layout instability. Tablet retains a measured ~0.364 CLS during pane geometry change; that is a known performance limitation, not a claim of zero CLS.
 

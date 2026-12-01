@@ -28,7 +28,9 @@ for _ in $(seq 1 200); do
 done
 [[ "$ready" == 1 ]] || exit 1
 cd e2e
-if [[ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" && -d /ms-playwright ]]; then
+if [[ -n "${REEDER_PLAYWRIGHT_BROWSERS_PATH:-}" ]]; then
+  export PLAYWRIGHT_BROWSERS_PATH="$REEDER_PLAYWRIGHT_BROWSERS_PATH"
+elif ! compgen -G "${PLAYWRIGHT_BROWSERS_PATH:-/nonexistent}/chromium_headless_shell-*" >/dev/null && [[ -d /ms-playwright ]]; then
   export PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 fi
 REEDER_PERF_RESULT="$run/result.json" node reeder-performance.mjs | tee "$run/results.log"

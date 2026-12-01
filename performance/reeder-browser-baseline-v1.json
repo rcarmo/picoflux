@@ -1,5 +1,5 @@
 {
-  "schema": "reeder-browser-v1/51fe80a2",
+  "schema": "reeder-browser-v1/66e37597",
   "measured": "2026-12-01",
   "runs": 3,
   "samplesPerRun": 7,
@@ -7,8 +7,8 @@
   "profiles": {
     "phone": {
       "pane": {
-        "medianTwoRAF": 52.9,
-        "measuredP95TwoRAF": 92.8,
+        "medianTwoRAF": 53.5,
+        "measuredP95TwoRAF": 71.0,
         "p95TwoRAF": 150,
         "maxLongTasks": 2,
         "maxDroppedFrames": 4,
@@ -16,8 +16,8 @@
         "maxCLS": 0.1
       },
       "back": {
-        "medianTwoRAF": 58.3,
-        "measuredP95TwoRAF": 85,
+        "medianTwoRAF": 42.8,
+        "measuredP95TwoRAF": 65.5,
         "p95TwoRAF": 110,
         "maxLongTasks": 2,
         "maxDroppedFrames": 4,
@@ -27,8 +27,8 @@
     },
     "tablet": {
       "pane": {
-        "medianTwoRAF": 64.9,
-        "measuredP95TwoRAF": 101.7,
+        "medianTwoRAF": 62.8,
+        "measuredP95TwoRAF": 85.4,
         "p95TwoRAF": 160,
         "maxLongTasks": 2,
         "maxDroppedFrames": 4,
@@ -36,8 +36,8 @@
         "maxCLS": 0.5
       },
       "back": {
-        "medianTwoRAF": 38.7,
-        "measuredP95TwoRAF": 56.9,
+        "medianTwoRAF": 36.6,
+        "measuredP95TwoRAF": 43.2,
         "p95TwoRAF": 90,
         "maxLongTasks": 2,
         "maxDroppedFrames": 4,
