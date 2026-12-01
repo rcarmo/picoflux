@@ -186,6 +186,7 @@
         if (mode === "replace" && root.dataset.view === "article" && targetURL === retainedListURL && pane("list")) {
             saveScroll(renderedURL);
             root.dataset.view = "list";
+            if (committed?.state?.filter === "unread") document.querySelectorAll('.rc-row[data-status="read"], .rc-row.read').forEach(row => row.remove());
             updatePaneActivation("list", true);
             renderedURL = targetURL;
             committed = {url: retainedListURL, state: sourceStateForURL(retainedListURL), panes: paneNames.slice()};
@@ -268,7 +269,10 @@
     function updateStatusInPlace(form) {
         const status = form.querySelector('[name="status"]')?.value;
         const row = document.querySelector(`.rc-row[data-entry-id="${form.querySelector('[name="entry_ids"]')?.value}"]`);
-        if (row && status) row.classList.toggle("read", status === "read");
+        if (row && status) {
+            row.classList.toggle("read", status === "read");
+            row.dataset.status = status;
+        }
         form.querySelector('[name="status"]').value = status === "read" ? "unread" : "read";
         const button = form.querySelector("button");
         if (button) { button.classList.toggle("on", status !== "read"); button.setAttribute("aria-label", status === "read" ? "Mark as unread" : "Mark as read"); }
@@ -472,6 +476,7 @@
         const dark = appearance === "dark" || appearance === "black" || (appearance === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
         document.querySelectorAll('meta[name="theme-color"]').forEach(meta => { meta.content = dark ? (appearance === "black" ? "#000000" : "#1e1e1e") : "#f7f6f4"; });
         saveSettings();
+        updatePaneActivation(root.dataset.view);
         applyFocus(); addFocusButton();
     }
 
@@ -720,7 +725,7 @@
                 window.cancelAnimationFrame(swipeFrame); swipeFrame = 0; pendingSwipe = null;
                 if (!gesture || gesture.pointerId !== event.pointerId) return;
                 const background = row.querySelector(`.rc-swipe.${gesture.dx > 0 ? "left" : "right"}`);
-                const armed = row.classList.contains("armed"); row.querySelector(".rc-row-inner").style.transform = "";
+                const armed = Boolean(background) && Math.abs(gesture.dx) >= 80; row.querySelector(".rc-row-inner").style.transform = "";
                 row.classList.remove("armed","swiping-right","swiping-left");
                 if (gesture.moved || gesture.menu) suppressClickUntil = Date.now() + 350;
                 if (armed && background) action(background.dataset.action,row).catch(e => toast(e.message));
@@ -755,7 +760,7 @@
             gesture = {x:event.touches[0].clientX,y:event.touches[0].clientY,top:scroll.scrollTop<=1,bottom:scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-2,dy:0,startScroll:scroll.scrollTop,cancelled:false};
         }, {passive:true});
         scroll.addEventListener("pointerdown", event => {
-            if (event.pointerType !== "touch" || event.target.closest("button,input,select")) return;
+            if (gesture || event.pointerType !== "touch" || event.target.closest("button,input,select")) return;
             gesture = {x:event.clientX,y:event.clientY,top:scroll.scrollTop<=1,bottom:scroll.scrollTop+scroll.clientHeight>=scroll.scrollHeight-2,dy:0,startScroll:scroll.scrollTop,cancelled:false,pointerId:event.pointerId};
         });
         scroll.addEventListener("touchmove", event => {
@@ -771,7 +776,7 @@
             paintPull(dy);
         }, {passive:false});
         scroll.addEventListener("pointermove", event => {
-            if (!gesture || event.pointerType !== "touch" || gesture.pointerId !== event.pointerId) return;
+            if (!gesture || event.pointerType !== "touch" || (gesture.pointerId != null && gesture.pointerId !== event.pointerId)) return;
             const y = event.clientY;
             const dy = y - gesture.y;
             const outward = (gesture.top && dy > 0) || (gesture.bottom && dy < 0);
@@ -783,7 +788,7 @@
             paintPull(dy);
         }, {passive:false});
         scroll.addEventListener("pointerup", event => {
-            if (!gesture || event.pointerType !== "touch" || gesture.pointerId !== event.pointerId) return;
+            if (!gesture || event.pointerType !== "touch" || (gesture.pointerId != null && gesture.pointerId !== event.pointerId)) return;
             const state = gesture;
             gesture = null;
             const dy=state.dy, armed=Math.min(100,Math.abs(dy)*.5)>=64;
@@ -889,7 +894,7 @@
     function articleNeighbour(direction) { const link=document.querySelector(`[data-pane=article] [data-nav="${direction}"]`);if(link)navigate(link.href); }
     function listMove(delta) { const list=rows(); if(!list.length)return;const current=selectedRow();const index=current?list.indexOf(current):-1;selectRow(list[Math.max(0,Math.min(list.length-1,index+delta))]); }
     function openSelected() { const link=selectedRow()?.querySelector(".rc-row-inner")||document.querySelector(".rc-row-inner");if(link)navigate(link.href); }
-    function isTyping(event){return event.target.closest("input,textarea,select,button,[contenteditable]:not([contenteditable=false])")}
+    function isTyping(event){return event.target.closest("input,textarea,select,[contenteditable]:not([contenteditable=false])")}
     function isOverlayOpen(){return Boolean(document.querySelector(".rc-sheet,.rc-lightbox"))}
     document.addEventListener("keydown",event=>{
         if(document.body.dataset.disableKeyboardShortcuts==="true" || isTyping(event) || isOverlayOpen()) {

@@ -254,6 +254,10 @@ test.describe("audit regressions", () => {
     const row = page.locator(".rc-row").first();
     await row.locator(".rc-row-inner").click();
     await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+    const fetchPromise = page.waitForResponse(response => response.url().includes("/entry/download/") && response.request().method() === "POST");
+    await page.locator("form[action*='/entry/download/']").evaluate((form: HTMLFormElement) => form.requestSubmit());
+    await fetchPromise;
+    await expect.poll(() => page.locator(".rc-doc .body").evaluate(el => el.childElementCount)).toBeGreaterThan(75);
     const scroll = page.locator("[data-pane=article] .rc-scroll");
     const bodyCount = await page.locator(".rc-doc .body").evaluate(el => el.childNodes.length);
     await scroll.evaluate(el => el.scrollTop = Math.min(30000, el.scrollHeight * .8));
@@ -313,6 +317,8 @@ test.describe("audit regressions", () => {
 
   test("article-only response patches selected and read row state", async ({ page }) => {
     await setup(page);
+    await page.request.post("/reeder/preferences", {form:{csrf:await page.locator("body").getAttribute("data-csrf-token") || "", mark_read_on_view:"on"}});
+    await page.reload();
     const row = page.locator(".rc-row").first();
     const id = await row.getAttribute("data-entry-id");
     await row.locator(".rc-row-inner").click();
@@ -396,6 +402,7 @@ test.describe("audit regressions", () => {
     await page.goto(feedURL);
     const id = await entryID(page);
     const row = page.locator(`.rc-row[data-entry-id="${id}"]`);
+    await row.scrollIntoViewIfNeeded();
     const box = await row.boundingBox(); if (!box) throw new Error("row missing");
     const session = await page.context().newCDPSession(page);
     const y = box.y + box.height / 2;

@@ -1216,9 +1216,9 @@ body:has(> .rc) {
     contain: layout style paint;
     transition: transform 80ms ease-out;
 }
-.rc-pane:not(.rc-pane-active) { content-visibility: hidden; contain: size layout style paint; pointer-events: none; }
-.rc-pane.rc-pane-entering { content-visibility: visible; pointer-events: auto; }
-.rc-pane.rc-pane-active { content-visibility: visible; contain: layout style paint; pointer-events: auto; }
+.rc-enhanced .rc-pane:not(.rc-pane-active) { display: none; pointer-events: none; }
+.rc-enhanced .rc-pane.rc-pane-entering,
+.rc-enhanced .rc-pane.rc-pane-active { display: block; pointer-events: auto; }
 @media (min-width: 1100px) { .rc-pane, .rc-pane:not(.rc-pane-active) { display: block; } }
 @media (min-width: 700px) and (max-width: 1099px) {
     .rc:not(.rc-enhanced)[data-view="sources"] .rc-sidebar,
@@ -1403,13 +1403,6 @@ body:has(> .rc) {
 .rc-doc .body a { color: var(--rc-link); font-weight: 600; text-decoration: none; }
 .rc-doc .body a:hover, .rc-doc .body a:focus-visible { color: var(--rc-interaction); }
 .rc-doc .body img, .rc-doc .body video { max-width: 100%; height: auto; }
-.rc-doc .body > p,
-.rc-doc .body > h2,
-.rc-doc .body > h3,
-.rc-doc .body > blockquote,
-.rc-doc .body > ul,
-.rc-doc .body > ol,
-.rc-doc .body > pre { content-visibility: auto; contain-intrinsic-size: auto 96px; }
 @media print { .rc-doc .body > * { content-visibility: visible; } .rc-row { content-visibility: visible; } }
 .rc-article-tail { display: block; height: 1px; }
 .rc-doc .body blockquote { margin: 1.2em 0; padding-left: 18px; border-left: 3px solid var(--rc-hairline); color: var(--rc-meta-foreground); }
