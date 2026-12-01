@@ -21,5 +21,16 @@ func (h *handler) toggleStarred(w http.ResponseWriter, r *http.Request) {
 		redirectBrowserAction(w, r, h.routePath("/starred"))
 		return
 	}
-	response.JSON(w, r, "OK")
+	entry, err := h.store.NewEntryQueryBuilder(request.UserID(r)).
+		WithEntryIDs(entryID).
+		GetEntry()
+	if err != nil {
+		response.JSONServerError(w, r, err)
+		return
+	}
+	if entry == nil {
+		response.JSONNotFound(w, r)
+		return
+	}
+	response.JSON(w, r, map[string]bool{"starred": entry.Starred})
 }

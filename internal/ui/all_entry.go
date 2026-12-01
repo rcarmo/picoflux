@@ -48,7 +48,9 @@ func (h *handler) showAllEntryPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	prevEntry, nextEntry, err := h.store.NewEntryPaginationBuilder(user.ID, entry.ID, user.EntryOrder, user.EntryDirection).Entries()
+	prevEntry, nextEntry, err := h.store.NewEntryPaginationBuilder(user.ID, entry.ID, user.EntryOrder, user.EntryDirection).
+		WithStrictListOrder().
+		Entries()
 	if err != nil {
 		response.HTMLServerError(w, r, err)
 		return

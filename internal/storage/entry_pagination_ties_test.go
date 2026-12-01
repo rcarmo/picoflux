@@ -8,6 +8,30 @@ import (
 	"time"
 )
 
+func TestEntryPaginationPreservesLegacyTieOrder(t *testing.T) {
+	store := newTestStore(t)
+	user := createTestUser(t, store, "pagination-legacy-ties")
+	feed := createTestFeed(t, store, user, "https://example.org/pagination-legacy-ties.xml")
+	published := time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
+
+	entries := make([]int64, 3)
+	for i := range entries {
+		entries[i] = insertEntry(t, store, user, feed, "legacy-tie-"+string(rune('a'+i)), "Tie", "body", published).ID
+	}
+	prev, next, err := store.NewEntryPaginationBuilder(user.ID, entries[1], "published_at", "desc").
+		WithFeedID(feed.ID).
+		Entries()
+	if err != nil {
+		t.Fatalf("pagination: %v", err)
+	}
+	if prev == nil || prev.ID != entries[0] {
+		t.Errorf("prev = %+v, want legacy lower ID %d", prev, entries[0])
+	}
+	if next == nil || next.ID != entries[2] {
+		t.Errorf("next = %+v, want legacy higher ID %d", next, entries[2])
+	}
+}
+
 func TestEntryPaginationMatchesListOrderForTiedDates(t *testing.T) {
 	store := newTestStore(t)
 	user := createTestUser(t, store, "pagination-ties")
@@ -56,6 +80,7 @@ func TestEntryPaginationMatchesListOrderForTiedDates(t *testing.T) {
 			}
 
 			prev, next, err := store.NewEntryPaginationBuilder(user.ID, entries[1], "published_at", test.direction).
+				WithStrictListOrder().
 				WithFeedID(feed.ID).
 				WithStarred().
 				Entries()

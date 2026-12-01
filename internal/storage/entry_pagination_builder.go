@@ -15,12 +15,13 @@ import (
 
 // entryPaginationBuilder is a builder for entry prev/next queries.
 type entryPaginationBuilder struct {
-	db         *sql.DB
-	conditions []string
-	args       []any
-	entryID    int64
-	order      string
-	direction  string
+	db            *sql.DB
+	conditions    []string
+	args          []any
+	entryID       int64
+	order         string
+	direction     string
+	strictListTie bool
 }
 
 // WithSearchQuery adds full-text search query to the condition.
@@ -104,6 +105,14 @@ func (e *entryPaginationBuilder) WithTags(tags []string) *entryPaginationBuilder
 	return e
 }
 
+// WithStrictListOrder uses the list query's direction and ID tie-breaker.
+// Reeder's newly added list routes opt into this; legacy routes retain their
+// historical created_at and descending-ID behavior.
+func (e *entryPaginationBuilder) WithStrictListOrder() *entryPaginationBuilder {
+	e.strictListTie = true
+	return e
+}
+
 // WithGloballyVisible adds global visibility to the condition.
 func (e *entryPaginationBuilder) WithGloballyVisible() *entryPaginationBuilder {
 	e.conditions = append(e.conditions, "c.hide_globally = 0")
@@ -139,12 +148,15 @@ func (e *entryPaginationBuilder) Entries() (*model.Entry, *model.Entry, error) {
 
 	tx.Commit()
 
+	if !e.strictListTie && e.direction == "desc" {
+		return nextEntry, prevEntry, nil
+	}
 	return prevEntry, nextEntry, nil
 }
 
 func (e *entryPaginationBuilder) getPrevNextID(tx *sql.Tx) (prevID int64, nextID int64, err error) {
 	direction := "ASC"
-	if strings.EqualFold(e.direction, "desc") {
+	if e.strictListTie && strings.EqualFold(e.direction, "desc") {
 		direction = "DESC"
 	}
 
@@ -152,20 +164,24 @@ func (e *entryPaginationBuilder) getPrevNextID(tx *sql.Tx) (prevID int64, nextID
 		WITH entry_pagination AS (
 			SELECT
 				e.id,
-				lag(e.id) over (order by e.%[1]s %[4]s, e.id %[4]s) as prev_id,
-				lead(e.id) over (order by e.%[1]s %[4]s, e.id %[4]s) as next_id
+				lag(e.id) over (order by %[4]s) as prev_id,
+				lead(e.id) over (order by %[4]s) as next_id
 			FROM entries AS e
 			JOIN feeds AS f ON f.id=e.feed_id
 			JOIN categories c ON c.id = f.category_id
 			WHERE %[2]s
-			ORDER BY e.%[1]s %[4]s, e.id %[4]s
+			ORDER BY %[4]s
 		)
 		SELECT prev_id, next_id FROM entry_pagination AS ep WHERE %[3]s;
 	`
 
 	subCondition := strings.Join(e.conditions, " AND ")
 	finalCondition := "ep.id = $" + strconv.Itoa(len(e.args)+1)
-	query := fmt.Sprintf(cte, e.order, subCondition, finalCondition, direction)
+	ordering := fmt.Sprintf("e.%s asc, e.created_at asc, e.id desc", e.order)
+	if e.strictListTie {
+		ordering = fmt.Sprintf("e.%s %s, e.id %s", e.order, direction, direction)
+	}
+	query := fmt.Sprintf(cte, e.order, subCondition, finalCondition, ordering)
 	e.args = append(e.args, e.entryID)
 
 	var pID, nID sql.NullInt64

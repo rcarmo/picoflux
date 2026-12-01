@@ -8,13 +8,10 @@
 
     const policy = window.picofluxHTMLPolicy;
     const reederCsrf = () => document.body.dataset.csrfToken || "";
-    const cacheLimit = 8;
-    const paneCache = new Map();
     const scrollPrefix = "picoflux:reeder:scroll:";
     let navigationController = null;
     let mutationController = null;
     let sourceController = null;
-    let renderedURL = location.pathname + location.search;
     let sourceRefreshTimer = 0;
 
     const paneNames = ["sources", "list", "article"];
@@ -47,29 +44,10 @@
         } catch (_) { /* corrupt or unavailable */ }
     }
 
-    function snapshot(url = renderedURL) {
-        saveScroll(url);
-        const panes = {};
-        for (const name of paneNames) { const clone = pane(name)?.cloneNode(true); if (!clone) { panes[name]=""; continue; } clone.querySelectorAll("[style]").forEach(el => el.removeAttribute("style")); clone.querySelectorAll(".rc-scrim,.rc-sheet,.rc-lightbox,.rc-toast,.rc-pull-indicator,.rc-focus-toggle,.rc-swipe").forEach(el => el.remove()); panes[name] = clone.outerHTML; }
-        paneCache.set(url, {title: document.title, view: root.dataset.view, panes});
-        paneCache.delete(url);
-        paneCache.set(url, {title: document.title, view: root.dataset.view, panes});
-        if (paneCache.size > cacheLimit) paneCache.delete(paneCache.keys().next().value);
-    }
-
-    function replacePane(name, html, force = false) {
-        const current = pane(name);
-        const nextDocument = parseDocument(`<div>${html}</div>`);
-        const next = pane(name, nextDocument);
-        if (!current || !next || (!force && current.innerHTML === next.innerHTML)) return;
-        current.replaceWith(next);
-        window.picofluxInitializeRoot?.(next);
-    }
-
     function applyDocument(doc, url, mode = "push") {
         if (!doc.querySelector(".rc[data-view]")) throw new Error("not a Reeder response");
         const nextRoot = doc.querySelector(".rc[data-view]");
-        snapshot();
+        saveScroll();
         for (const name of paneNames) {
             const current = pane(name);
             const next = pane(name, doc);
@@ -81,22 +59,9 @@
         document.title = doc.title;
         if (mode === "push" && currentURL() !== url) history.pushState({reeder: true}, "", url);
         if (mode === "replace") history.replaceState({reeder: true}, "", url);
-        renderedURL = url;
         window.picofluxInitializeRoot?.(root);
         window.dispatchEvent(new CustomEvent("picoflux:reeder:after-swap"));
         restoreScroll(url);
-    }
-
-    function applyCache(entry, url) {
-        if (!entry) return false;
-        for (const name of paneNames) replacePane(name, entry.panes[name], true);
-        root.dataset.view = entry.view;
-        document.title = entry.title;
-        renderedURL = url;
-        window.picofluxInitializeRoot?.(root);
-        window.dispatchEvent(new CustomEvent("picoflux:reeder:after-swap"));
-        restoreScroll(url);
-        return true;
     }
 
     async function fetchDocument(url, options = {}, channel = "navigation") {
@@ -153,6 +118,14 @@
         }, 120);
     }
 
+    function updateStarButton(button, starred) {
+        if (!button) return;
+        const label = starred ? (button.dataset.unstarLabel || "Unstar") : (button.dataset.starLabel || "Star");
+        button.classList.toggle("is-starred", starred);
+        button.setAttribute("aria-label", label);
+        button.title = label;
+    }
+
     function updateStatusInPlace(form) {
         const status = form.querySelector('[name="status"]')?.value;
         const row = document.querySelector(`.rc-row[data-entry-id="${form.querySelector('[name="entry_ids"]')?.value}"]`);
@@ -165,14 +138,15 @@
     async function submitPaneAction(form) {
         const action = new URL(form.action, location.href);
         const isFetchOriginal = action.pathname.startsWith("/entry/download/");
+        const isToggleStar = action.pathname.startsWith("/entry/star/");
         const isShare = action.pathname.startsWith("/entry/share/");
         try {
             const body = formBody(form);
-            const actionHeaders = isFetchOriginal ? {"X-Csrf-Token": reederCsrf()} : {"X-Csrf-Token": reederCsrf(), "Content-Type": "application/x-www-form-urlencoded"};
+            const actionHeaders = isFetchOriginal ? {"X-Csrf-Token": reederCsrf()} : {"X-Csrf-Token": reederCsrf(), "Content-Type": isToggleStar ? "application/json" : "application/x-www-form-urlencoded"};
             const response = await fetchDocument(action.href, {
                 method: (form.method || "POST").toUpperCase(),
                 headers: actionHeaders,
-                body: isFetchOriginal ? undefined : body
+                body: isFetchOriginal ? undefined : isToggleStar ? "{}" : body
             }, "mutation");
             if (isFetchOriginal) {
                 const data = await response.json();
@@ -181,7 +155,11 @@
                 return;
             }
             if (action.pathname.includes("/entry/status")) updateStatusInPlace(form);
-            if (action.pathname.startsWith("/entry/star/")) form.querySelector("button")?.classList.toggle("is-starred");
+            if (action.pathname.startsWith("/entry/star/")) {
+                const data = await response.json();
+                const button = form.querySelector("button");
+                updateStarButton(button, Boolean(data.starred));
+            }
             if (action.pathname.endsWith("mark-all-as-read")) {
                 const target = form.querySelector('[name="redirect_url"]')?.value || currentURL();
                 await navigate(target, "replace");
@@ -189,11 +167,12 @@
                 return;
             }
             if (response.redirected && isShare) await navigate(response.url);
-            paneCache.clear();
             refreshSources();
         } catch (error) {
             if (error.name !== "AbortError") console.error("Reeder action failed", error);
             window.dispatchEvent(new CustomEvent("picoflux:reeder:toast", {detail: error.message}));
+        } finally {
+            form.querySelectorAll("button[type=submit]").forEach(button => button.disabled = false);
         }
     }
 
@@ -226,7 +205,6 @@
     window.picofluxReederNavigate = navigate;
     window.addEventListener("picoflux:reeder:navigate", event => navigate(event.detail));
     window.addEventListener("picoflux:reeder:refresh-sources", refreshSources);
-    window.addEventListener("picoflux:reeder:invalidate-cache", () => paneCache.clear());
     window.addEventListener("picoflux:reeder:toast", event => console.error(event.detail));
     history.replaceState({reeder: true}, "", currentURL());
     document.addEventListener("visibilitychange", () => { if (document.hidden) saveScroll(); });
@@ -296,15 +274,16 @@
 
     async function toggleStar(row) {
         const data = rowData(row);
-        await postJSON(`/entry/star/${data.id}`);
+        const state = await postJSON(`/entry/star/${data.id}`);
+        const starred = typeof state?.starred === "boolean" ? state.starred : !data.starred;
         const time = row.querySelector(".rc-row-time");
         if (time) {
-            if (data.starred) time.textContent = time.textContent.replace(/^\s*★\s*/, "");
-            else time.prepend(document.createTextNode("★ "));
+            if (starred) { if (!time.textContent.trimStart().startsWith("★")) time.prepend(document.createTextNode("★ ")); }
+            else time.textContent = time.textContent.replace(/^\s*★\s*/, "");
         }
         const articleStar = document.querySelector(`form[action$="/entry/star/${data.id}"] button`);
-        if (articleStar) { articleStar.classList.toggle("is-starred", !data.starred); articleStar.setAttribute("aria-label", data.starred ? "Star" : "Unstar"); articleStar.title = data.starred ? "Star" : "Unstar"; }
-        toast(data.starred ? "Unstarred" : "Starred"); haptic(); paneCache.clear(); refreshSourceCounts();
+        updateStarButton(articleStar, starred);
+        toast(starred ? "Starred" : "Unstarred"); haptic(); refreshSourceCounts();
     }
 
     async function saveLater(row) {
@@ -375,7 +354,12 @@
         const body=new URLSearchParams({csrf:csrf(),...payload});
         const response=await fetch(basePath()+"/reeder/preferences",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded","X-Csrf-Token":csrf()},body});
         if(!response.ok)throw Error(`HTTP ${response.status}`);
-        return response.json();
+        const saved=await response.json();
+        settings.entryDirection=saved.entry_direction;
+        settings.markReadOnView=Boolean(saved.mark_read_on_view);
+        document.body.dataset.reederEntryDirection=settings.entryDirection;
+        document.body.dataset.reederMarkReadOnView=String(settings.markReadOnView);
+        return saved;
     }
 
     function showListSettings() {
@@ -403,8 +387,8 @@
         const markGroup=document.createElement("div");markGroup.className="rc-group";markGroup.append(toggleControl("Ask before","askBefore"),toggleControl("Open next feed after read all","openNext"),selectControl("Button position","markAllPos",[["left","Left"],["right","Right"]]));sheet.append(markGroup);
         const server=document.createElement("h2");server.textContent="Server preferences";sheet.append(server);
         const sort=selectControl("Sort unread items","entryDirection",[["desc","Newest first"],["asc","Oldest first"]]);
-        sort.querySelector("select").addEventListener("change",e=>updateServerPreferences({entry_direction:e.target.value}).then(()=>toast("Sort saved"),err=>toast(err.message)));
-        const markView=toggleControl("Mark article as read on open","markReadOnView");markView.querySelector("input").addEventListener("change",e=>updateServerPreferences({mark_read_on_view:e.target.checked?"on":"off"}).then(()=>toast("Reading saved"),err=>toast(err.message)));
+        sort.querySelector("select").addEventListener("change",e=>updateServerPreferences({entry_direction:e.target.value}).then(saved=>{e.target.value=saved.entry_direction;toast("Sort saved");},err=>toast(err.message)));
+        const markView=toggleControl("Mark article as read on open","markReadOnView");markView.querySelector("input").addEventListener("change",e=>updateServerPreferences({mark_read_on_view:e.target.checked?"on":"off"}).then(saved=>{e.target.checked=Boolean(saved.mark_read_on_view);toast("Reading saved");},err=>toast(err.message)));
         const serverGroup=document.createElement("div");serverGroup.className="rc-group";serverGroup.append(sort,markView);sheet.append(serverGroup);
         const more=document.createElement("a");more.href="/settings";more.className="rc-more";more.textContent="More…";sheet.append(more);
         sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));requestAnimationFrame(()=>sheet.querySelector("select,input,a")?.focus());
@@ -425,7 +409,7 @@
             selectControl("Size","size",[["S","S"],["M","M"],["L","L"],["XL","XL"],["XXL","XXL"]]),
             toggleControl("Justify text","justify"),toggleControl("Coloured links","coloredLinks")
         );sheet.append(group);
-        for(const [label,fn] of [["Open in Browser",()=>open(document.querySelector(".rc-doc h1 a")?.href||location.href,"_blank","noopener")],["Copy Link",async()=>{await navigator.clipboard.writeText(location.href);toast("Link copied");}],["Fetch Original Content",()=>document.querySelector("form[action*='/entry/download/']")?.requestSubmit()],["Share…",shareEntryLink]]){const b=document.createElement("button");b.type="button";b.className="rc-more";b.textContent=label;b.onclick=async()=>{closeOverlay();await fn(sheet)};sheet.append(b)}
+        for(const [label,fn] of [["Open in Browser",()=>open(document.querySelector(".rc-doc")?.dataset.originalUrl||location.href,"_blank","noopener")],["Copy Link",async()=>{await navigator.clipboard.writeText(location.href);toast("Link copied");}],["Fetch Original Content",()=>document.querySelector("form[action*='/entry/download/']")?.requestSubmit()],["Share…",shareEntryLink]]){const b=document.createElement("button");b.type="button";b.className="rc-more";b.textContent=label;b.onclick=async()=>{closeOverlay();await fn(sheet)};sheet.append(b)}
         sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));requestAnimationFrame(()=>sheet.querySelector("select,input,button")?.focus());
     }
 
@@ -451,6 +435,10 @@
         const items = [...sheet.querySelectorAll('[role="menuitem"],button,a,input,select,textarea')].filter(el => !el.disabled);
         if (!items.length) return;
         if (event.key === "Escape") { event.preventDefault(); closeOverlay(); return; }
+        if (["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(event.key) && event.target.matches("select,input,textarea,button")) {
+            if (event.target.matches("select")) requestAnimationFrame(() => event.target.isConnected && event.target.focus());
+            return;
+        }
         let index = items.indexOf(document.activeElement);
         if (["ArrowDown", "ArrowRight"].includes(event.key)) { event.preventDefault(); items[(index + 1 + items.length) % items.length].focus(); }
         if (["ArrowUp", "ArrowLeft"].includes(event.key)) { event.preventDefault(); items[(index - 1 + items.length) % items.length].focus(); }
@@ -484,7 +472,9 @@
             sheet.style.left = `${Math.max(12, Math.min(position.x, innerWidth - 290))}px`;
             sheet.style.top = `${Math.max(12, Math.min(position.y, innerHeight - sheet.offsetHeight - 12))}px`;
         }
-        setTimeout(() => sheet.querySelector("button")?.focus(), 0);
+        const focusMenuItem = () => document.querySelector(".rc-sheet [role=menuitem]")?.focus();
+        setTimeout(focusMenuItem, 0);
+        row.addEventListener("touchend", () => setTimeout(focusMenuItem, 50), {once:true});
     }
 
     function confirmMarkAll(form) {
@@ -582,7 +572,7 @@
                 row.classList.remove("armed","swiping-right","swiping-left");
                 if (gesture.moved || gesture.menu) suppressClickUntil = Date.now() + 350;
                 if (armed && background) action(background.dataset.action,row).catch(e => toast(e.message));
-                if (gesture.menu) setTimeout(() => document.querySelector(".rc-sheet button, .rc-sheet a")?.focus(), 0);
+                if (gesture.menu) setTimeout(() => document.querySelector(".rc-sheet [role=menuitem]")?.focus(), 50);
                 gesture = null;
             };
             row.addEventListener("pointerup", finish); row.addEventListener("pointercancel", event => { clearTimeout(longPress); if(gesture?.pointerId===event.pointerId){row.querySelector(".rc-row-inner").style.transform="";row.classList.remove("armed","swiping-right","swiping-left");gesture=null;} });
@@ -635,26 +625,25 @@
         }, {passive:false});
         scroll.addEventListener("pointerup", event => {
             if (!gesture || event.pointerType !== "touch" || gesture.pointerId !== event.pointerId) return;
-            if (!gesture) return;
             const state = gesture;
             gesture = null;
-            const dy=state.dy, armed=Math.min(100,Math.abs(dy)*.5)>=64, top=state.top;
+            const dy=state.dy, armed=Math.min(100,Math.abs(dy)*.5)>=64;
             scroll.querySelector(".rc-pull-indicator")?.remove();
             if (!armed || state.cancelled) return;
-            if (kind === "list" && top) refreshCurrentList(true);
-            else if (kind === "list" && settings.pullMarkAll && document.querySelector(".rc-list form[action$='mark-all-as-read']")) requestMarkAll();
-            else if (kind === "article" && settings.pullNav) navigateNeighbour(top ? "previous" : "next");
+            if (kind === "list" && dy > 0) refreshCurrentList(true);
+            else if (kind === "list" && dy < 0 && settings.pullMarkAll && document.querySelector(".rc-list form[action$='mark-all-as-read']")) requestMarkAll();
+            else if (kind === "article" && settings.pullNav) navigateNeighbour(dy > 0 ? "previous" : "next");
         }, {passive:true});
         const commitPull = () => {
             if (!gesture) return;
             const state = gesture;
             gesture = null;
-            const dy=state.dy, armed=Math.min(100,Math.abs(dy)*.5)>=64, top=state.top;
+            const dy=state.dy, armed=Math.min(100,Math.abs(dy)*.5)>=64;
             scroll.querySelector(".rc-pull-indicator")?.remove();
             if (!armed || state.cancelled) return;
-            if (kind === "list" && top) refreshCurrentList(true);
-            else if (kind === "list" && settings.pullMarkAll && document.querySelector(".rc-list form[action$='mark-all-as-read']")) requestMarkAll();
-            else if (kind === "article" && settings.pullNav) navigateNeighbour(top ? "previous" : "next");
+            if (kind === "list" && dy > 0) refreshCurrentList(true);
+            else if (kind === "list" && dy < 0 && settings.pullMarkAll && document.querySelector(".rc-list form[action$='mark-all-as-read']")) requestMarkAll();
+            else if (kind === "article" && settings.pullNav) navigateNeighbour(dy > 0 ? "previous" : "next");
         };
         scroll.addEventListener("touchend", commitPull, {passive:true});
     }
@@ -758,7 +747,7 @@
         case"i":case"o":case"Enter":openSelected();break;
         case"b":case"v":{const href=document.querySelector(".rc-doc [data-original-url]")?.dataset.originalUrl||document.querySelector(".rc-doc h1 a")?.href;if(href)window.open(href,"_blank","noopener");break;}
         case"Escape":case".":case"ArrowLeft":if(article)clickSelector("[data-pane=article] .rc-top [data-nav=close]");else navigate("/sources");break;case"ArrowRight":window.history.forward();break;
-        case" ":if(article){document.querySelector("[data-pane=article] .rc-scroll")?.scrollBy({top:(event.shiftKey?-1:1)*innerHeight*.85,behavior:"smooth"});}else handled=false;break;
+        case" ":if(article){document.querySelector("[data-pane=article] .rc-scroll")?.scrollBy({top:(event.shiftKey?-1:1)*innerHeight*.85,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});}else handled=false;break;
         case"1":navigateFilter("starred");break;case"2":navigateFilter("unread");break;case"3":navigateFilter("all");break;
         case"n":moveSource(1);break;case"p":moveSource(-1);break;case"r":refreshCurrentList(false);break;case"R":refreshCurrentList(true);break;
         case"u":navigate("/sources");break;case"/":document.querySelector(".rc-search-inline input")?.focus();break;case"+":navigate("/subscribe");break;case"?":openKeyboardOverlay();break;default:handled=false;}

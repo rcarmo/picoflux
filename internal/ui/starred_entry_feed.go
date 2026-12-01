@@ -51,6 +51,7 @@ func (h *handler) showStarredFeedEntryPage(w http.ResponseWriter, r *http.Reques
 	}
 
 	prevEntry, nextEntry, err := h.store.NewEntryPaginationBuilder(user.ID, entry.ID, user.EntryOrder, user.EntryDirection).
+		WithStrictListOrder().
 		WithFeedID(feedID).
 		WithStarred().
 		Entries()

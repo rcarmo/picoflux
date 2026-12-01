@@ -1282,6 +1282,13 @@ function initializeServiceWorker() {
             navigator.serviceWorker.register(ttpolicy.createScriptURL(serviceWorkerURL), {
                 type: "module",
                 scope: serviceWorkerURL.slice(0, serviceWorkerURL.indexOf("/js/")) + "/"
+            }).then(async () => {
+                const registration = await navigator.serviceWorker.ready;
+                if (registration.active && navigator.onLine) {
+                    const channel = new MessageChannel();
+                    channel.port1.onmessage = () => { document.body.dataset.offlineCacheReady = "true"; };
+                    registration.active.postMessage({type: "REFRESH_OFFLINE"}, [channel.port2]);
+                }
             }).catch((error) => {
                 console.error("Service Worker registration failed:", error);
             });
