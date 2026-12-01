@@ -220,8 +220,7 @@
 
     window.addEventListener("popstate", () => {
         navigationController?.abort();
-        const url = currentURL();
-        if (!applyCache(paneCache.get(url), url)) navigate(url, "replace");
+        navigate(currentURL(), "replace");
     });
 
     window.picofluxReederNavigate = navigate;

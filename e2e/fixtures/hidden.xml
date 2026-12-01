@@ -1,0 +1,1 @@
+<?xml version="1.0"?><rss version="2.0"><channel><title>Hidden Feed</title><link>http://127.0.0.1:8096/</link><description>Hidden fixture</description><item><title>Hidden article</title><link>http://127.0.0.1:8096/hidden-1</link><guid>hidden-1</guid><description><![CDATA[<p>This feed will be hidden globally.</p>]]></description></item></channel></rss>

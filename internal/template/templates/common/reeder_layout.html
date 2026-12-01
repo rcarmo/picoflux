@@ -48,7 +48,7 @@
             {{ if .reederAllURL }}<a class="rc-btn{{ if eq .reederFilter "all" }} active{{ end }}" data-filter="all" href="{{ routePath "%s" .reederAllURL }}" {{ if eq .reederFilter "all" }}aria-current="page"{{ end }} aria-label="{{ t "page.all_entries.title" }}">{{ icon "lines" }}<span class="lbl">{{ t "page.all_entries.title" }}</span></a>{{ end }}
         </div>
         {{ if .reederSearchURL }}
-        {{ if eq .reederSearchURL "/search" }}<form data-reeder-action method="get" action="{{ routePath "/search" }}" class="rc-search-inline"><input type="search" name="q" value="{{ .searchQuery }}" aria-label="{{ t "menu.search" }}" placeholder="{{ t "menu.search" }}"><button class="rc-btn" type="submit">{{ icon "search" }}</button></form>{{ else }}<a class="rc-btn" href="{{ routePath "%s" .reederSearchURL }}" aria-label="{{ t "menu.search" }}">{{ icon "search" }}</a>{{ end }}
+        {{ if eq .reederSearchURL "/search" }}<form data-reeder-action method="get" action="{{ routePath "/search" }}" class="rc-search-inline"><input type="search" name="q" value="{{ .searchQuery }}" aria-label="{{ t "menu.search" }}" placeholder="{{ t "menu.search" }}"><button class="rc-btn" type="submit" aria-label="{{ t "menu.search" }}">{{ icon "search" }}</button></form>{{ else }}<a class="rc-btn" href="{{ routePath "%s" .reederSearchURL }}" aria-label="{{ t "menu.search" }}">{{ icon "search" }}</a>{{ end }}
         {{ end }}
     </nav>
 </div>

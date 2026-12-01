@@ -57,6 +57,8 @@ DOCKER_PLATFORM := amd64
 	add-string \
 	test \
 	lint \
+	e2e \
+	lint-js \
 	integration-test \
 	clean-integration-test \
 	docker-image \
@@ -198,8 +200,11 @@ debian-packages: clean
 	$(MAKE) debian DOCKER_PLATFORM=arm/v7
 	$(MAKE) debian DOCKER_PLATFORM=riscv64
 
-e2e: lint-js
+e2e: e2e-deps lint-js
 	flock /work/.locks/heavy.lock bash e2e/run.sh
 
-lint-js:
+e2e-deps:
+	cd e2e && bun install --frozen-lockfile
+
+lint-js: e2e-deps
 	cd e2e && bun run lint
