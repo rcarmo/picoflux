@@ -40,6 +40,8 @@ func (h *handler) showReadEntryPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prevEntry, nextEntry, err := h.store.NewEntryPaginationBuilder(user.ID, entry.ID, "changed_at", "desc").
+		WithStrictListOrder(user.Theme == "reeder").
+		WithStrictTieBreakers("published_at").
 		WithStatus(model.EntryStatusRead).
 		Entries()
 	if err != nil {

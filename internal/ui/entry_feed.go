@@ -52,6 +52,7 @@ func (h *handler) showFeedEntryPage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prevEntry, nextEntry, err := h.store.NewEntryPaginationBuilder(user.ID, entry.ID, user.EntryOrder, user.EntryDirection).
+		WithStrictListOrder(user.Theme == "reeder").
 		WithFeedID(feedID).
 		Entries()
 	if err != nil {

@@ -135,6 +135,143 @@ func TestReederStarredFeedEntryUsesStarredPagination(t *testing.T) {
 	}
 }
 
+func TestEntryPaginationRespectsReederListTieOrderWithoutChangingLegacyThemes(t *testing.T) {
+	routes := []struct {
+		name    string
+		run     func(*reederRouteFixture, *httptest.ResponseRecorder, *http.Request)
+		target  func(*reederRouteFixture, int64) (string, map[string]string)
+		prepare func(*testing.T, *reederRouteFixture, []*model.Entry)
+	}{
+		{"unread", func(f *reederRouteFixture, w *httptest.ResponseRecorder, r *http.Request) {
+			f.h.showUnreadEntryPage(w, r)
+		}, func(f *reederRouteFixture, id int64) (string, map[string]string) {
+			return "/unread/entry/" + int64String(id), map[string]string{"entryID": int64String(id)}
+		}, nil},
+		{"starred", func(f *reederRouteFixture, w *httptest.ResponseRecorder, r *http.Request) {
+			f.h.showStarredEntryPage(w, r)
+		}, func(f *reederRouteFixture, id int64) (string, map[string]string) {
+			return "/starred/entry/" + int64String(id), map[string]string{"entryID": int64String(id)}
+		}, func(t *testing.T, f *reederRouteFixture, entries []*model.Entry) { starEntries(t, f, entries) }},
+		{"history", func(f *reederRouteFixture, w *httptest.ResponseRecorder, r *http.Request) {
+			f.h.showReadEntryPage(w, r)
+		}, func(f *reederRouteFixture, id int64) (string, map[string]string) {
+			return "/history/entry/" + int64String(id), map[string]string{"entryID": int64String(id)}
+		}, func(t *testing.T, f *reederRouteFixture, entries []*model.Entry) {
+			if err := f.store.SetEntriesStatus(f.user.ID, entryIDs(entries), model.EntryStatusRead); err != nil {
+				t.Fatalf("mark entries read: %v", err)
+			}
+		}},
+		{"feed", func(f *reederRouteFixture, w *httptest.ResponseRecorder, r *http.Request) {
+			f.h.showFeedEntryPage(w, r)
+		}, func(f *reederRouteFixture, id int64) (string, map[string]string) {
+			return "/feed/" + int64String(f.feed.ID) + "/entry/" + int64String(id), map[string]string{"feedID": int64String(f.feed.ID), "entryID": int64String(id)}
+		}, nil},
+		{"category", func(f *reederRouteFixture, w *httptest.ResponseRecorder, r *http.Request) {
+			f.h.showCategoryEntryPage(w, r)
+		}, func(f *reederRouteFixture, id int64) (string, map[string]string) {
+			return "/category/" + int64String(f.feed.Category.ID) + "/entry/" + int64String(id), map[string]string{"categoryID": int64String(f.feed.Category.ID), "entryID": int64String(id)}
+		}, nil},
+		{"search", func(f *reederRouteFixture, w *httptest.ResponseRecorder, r *http.Request) {
+			f.h.showSearchEntryPage(w, r)
+		}, func(f *reederRouteFixture, id int64) (string, map[string]string) {
+			return "/search/entry/" + int64String(id) + "?q=tied-route-pagination", map[string]string{"entryID": int64String(id)}
+		}, nil},
+	}
+
+	for _, route := range routes {
+		for _, theme := range []string{"reeder", "system_serif"} {
+			t.Run(route.name+"/"+theme, func(t *testing.T) {
+				fixture := newReederRouteFixture(t)
+				fixture.user.Theme = theme
+				fixture.user.EntryOrder = "published_at"
+				fixture.user.EntryDirection = "desc"
+				fixture.user.MarkReadOnView = false
+				if err := fixture.store.UpdateUser(fixture.user); err != nil {
+					t.Fatalf("update user: %v", err)
+				}
+				fixture.session.SetTheme(theme)
+				entries := insertTiedRouteEntries(t, fixture)
+				if route.prepare != nil {
+					route.prepare(t, fixture, entries)
+				}
+
+				middle := entries[1]
+				target, params := route.target(fixture, middle.ID)
+				page := fixture.request(t, http.MethodGet, target, params)
+				route.run(fixture, page.recorder, page.request)
+				if page.recorder.Code != http.StatusOK {
+					t.Fatalf("status = %d; body=%s", page.recorder.Code, page.recorder.Body.String())
+				}
+				body := page.recorder.Body.String()
+				want := entries[2].ID
+				if theme == "reeder" {
+					want = entries[0].ID
+				}
+				marker := `data-page="next"`
+				if theme == "reeder" {
+					marker = `data-nav="next"`
+				}
+				if !nextPaginationLinksTo(body, marker, want) {
+					t.Errorf("%s %s next sibling does not point to ID %d; body=%s", route.name, theme, want, body)
+				}
+			})
+		}
+	}
+}
+
+func insertTiedRouteEntries(t *testing.T, fixture *reederRouteFixture) []*model.Entry {
+	t.Helper()
+	published := time.Date(2030, time.January, 2, 12, 0, 0, 0, time.UTC)
+	entries := make([]*model.Entry, 0, 3)
+	for i := range 3 {
+		entry := model.NewEntry()
+		entry.Hash = "tied-route-" + strconv.Itoa(i) + "-" + time.Now().Format("150405.000")
+		entry.Title = "Tied route " + strconv.Itoa(i)
+		entry.URL = "https://example.org/tied-route/" + strconv.Itoa(i)
+		entry.Content = "<p>tied-route-pagination content</p>"
+		entry.Date = published
+		if _, err := fixture.store.InsertEntryForFeed(fixture.user.ID, fixture.feed.ID, entry); err != nil {
+			t.Fatalf("insert tied entry: %v", err)
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func starEntries(t *testing.T, fixture *reederRouteFixture, entries []*model.Entry) {
+	t.Helper()
+	if err := fixture.store.SetEntriesStarredState(fixture.user.ID, entryIDs(entries), true); err != nil {
+		t.Fatalf("star entries: %v", err)
+	}
+}
+
+func entryIDs(entries []*model.Entry) []int64 {
+	ids := make([]int64, len(entries))
+	for i, entry := range entries {
+		ids[i] = entry.ID
+	}
+	return ids
+}
+
+func nextPaginationLinksTo(body, marker string, id int64) bool {
+	needle := `href="`
+	for _, link := range strings.Split(body, "<a ") {
+		if !strings.Contains(link, marker) {
+			continue
+		}
+		start := strings.Index(link, needle)
+		if start < 0 {
+			continue
+		}
+		start += len(needle)
+		end := strings.Index(link[start:], `"`)
+		if end >= 0 && strings.Contains(link[start:start+end], "/"+int64String(id)) {
+			return true
+		}
+	}
+	return false
+}
+
 func newReederRouteFixture(t *testing.T) *reederRouteFixture {
 	t.Helper()
 	previousOptions := config.Opts

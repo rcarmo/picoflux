@@ -27,8 +27,12 @@ func (h *handler) showSearchPage(w http.ResponseWriter, r *http.Request) {
 	var entriesCount int
 
 	if searchQuery != "" {
-		builder := withListContent(h.store.NewEntryQueryBuilder(user.ID).
-			WithSearchQuery(searchQuery).
+		entryBuilder := h.store.NewEntryQueryBuilder(user.ID).
+			WithSearchQuery(searchQuery)
+		if user.Theme == "reeder" {
+			entryBuilder.WithSorting(user.EntryOrder, user.EntryDirection).WithSorting("id", user.EntryDirection)
+		}
+		builder := withListContent(entryBuilder.
 			WithOffset(offset).
 			WithLimit(user.EntriesPerPage), user)
 

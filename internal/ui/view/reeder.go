@@ -231,7 +231,7 @@ func prepareReederEntryList(v *view, user *model.User, store *storage.Storage, l
 			}
 		}
 		if strings.HasPrefix(r.URL.Path, "/history/") {
-			builder.WithStatuses(model.EntryStatusRead).WithSorting("changed_at", "DESC").WithSorting("published_at", "DESC")
+			builder.WithStatuses(model.EntryStatusRead).WithSorting("changed_at", "DESC").WithSorting("published_at", "DESC").WithSorting("id", "DESC")
 		} else {
 			builder.WithSorting(user.EntryOrder, user.EntryDirection).WithSorting("id", user.EntryDirection)
 		}

@@ -13,6 +13,7 @@
     let mutationController = null;
     let sourceController = null;
     let sourceRefreshTimer = 0;
+    let renderedURL = location.pathname + location.search;
 
     const paneNames = ["sources", "list", "article"];
     const pane = (name, scope = document) => scope.querySelector(`[data-pane="${name}"]`);
@@ -24,7 +25,7 @@
         return new DOMParser().parseFromString(policy.createHTML(html), "text/html");
     }
 
-    function saveScroll(url = currentURL()) {
+    function saveScroll(url = renderedURL) {
         try {
             const positions = {};
             for (const name of paneNames) positions[name] = scrollPane(name)?.scrollTop || 0;
@@ -47,7 +48,7 @@
     function applyDocument(doc, url, mode = "push") {
         if (!doc.querySelector(".rc[data-view]")) throw new Error("not a Reeder response");
         const nextRoot = doc.querySelector(".rc[data-view]");
-        saveScroll();
+        saveScroll(renderedURL);
         for (const name of paneNames) {
             const current = pane(name);
             const next = pane(name, doc);
@@ -59,6 +60,7 @@
         document.title = doc.title;
         if (mode === "push" && currentURL() !== url) history.pushState({reeder: true}, "", url);
         if (mode === "replace") history.replaceState({reeder: true}, "", url);
+        renderedURL = url;
         window.picofluxInitializeRoot?.(root);
         window.dispatchEvent(new CustomEvent("picoflux:reeder:after-swap"));
         restoreScroll(url);
@@ -391,7 +393,7 @@
         const markView=toggleControl("Mark article as read on open","markReadOnView");markView.querySelector("input").addEventListener("change",e=>updateServerPreferences({mark_read_on_view:e.target.checked?"on":"off"}).then(saved=>{e.target.checked=Boolean(saved.mark_read_on_view);toast("Reading saved");},err=>toast(err.message)));
         const serverGroup=document.createElement("div");serverGroup.className="rc-group";serverGroup.append(sort,markView);sheet.append(serverGroup);
         const more=document.createElement("a");more.href="/settings";more.className="rc-more";more.textContent="More…";sheet.append(more);
-        sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));requestAnimationFrame(()=>sheet.querySelector("select,input,a")?.focus());
+        sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));sheet.querySelector("select,input,a")?.focus();
     }
 
     async function shareEntryLink(sheet) {
@@ -410,7 +412,7 @@
             toggleControl("Justify text","justify"),toggleControl("Coloured links","coloredLinks")
         );sheet.append(group);
         for(const [label,fn] of [["Open in Browser",()=>open(document.querySelector(".rc-doc")?.dataset.originalUrl||location.href,"_blank","noopener")],["Copy Link",async()=>{await navigator.clipboard.writeText(location.href);toast("Link copied");}],["Fetch Original Content",()=>document.querySelector("form[action*='/entry/download/']")?.requestSubmit()],["Share…",shareEntryLink]]){const b=document.createElement("button");b.type="button";b.className="rc-more";b.textContent=label;b.onclick=async()=>{closeOverlay();await fn(sheet)};sheet.append(b)}
-        sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));requestAnimationFrame(()=>sheet.querySelector("select,input,button")?.focus());
+        sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));sheet.querySelector("select,input,button")?.focus();
     }
 
     function openOverlay(role = "menu") {
@@ -435,10 +437,7 @@
         const items = [...sheet.querySelectorAll('[role="menuitem"],button,a,input,select,textarea')].filter(el => !el.disabled);
         if (!items.length) return;
         if (event.key === "Escape") { event.preventDefault(); closeOverlay(); return; }
-        if (["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(event.key) && event.target.matches("select,input,textarea,button")) {
-            if (event.target.matches("select")) requestAnimationFrame(() => event.target.isConnected && event.target.focus());
-            return;
-        }
+        if (["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(event.key) && event.target.closest("select,input,textarea,[contenteditable]:not([contenteditable=false])")) return;
         let index = items.indexOf(document.activeElement);
         if (["ArrowDown", "ArrowRight"].includes(event.key)) { event.preventDefault(); items[(index + 1 + items.length) % items.length].focus(); }
         if (["ArrowUp", "ArrowLeft"].includes(event.key)) { event.preventDefault(); items[(index - 1 + items.length) % items.length].focus(); }

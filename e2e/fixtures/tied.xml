@@ -1,0 +1,5 @@
+<?xml version="1.0"?><rss version="2.0"><channel><title>Tied Feed</title><link>http://127.0.0.1:8096/</link><description>Tied-date pagination fixture</description>
+<item><title>Tied one</title><link>http://127.0.0.1:8096/fixtures/reader.html?tied=1</link><guid>tied-1</guid><pubDate>Tue, 01 Dec 2026 12:00:00 GMT</pubDate><description><![CDATA[<p>Tied date entry one.</p>]]></description></item>
+<item><title>Tied two</title><link>http://127.0.0.1:8096/fixtures/reader.html?tied=2</link><guid>tied-2</guid><pubDate>Tue, 01 Dec 2026 12:00:00 GMT</pubDate><description><![CDATA[<p>Tied date entry two.</p>]]></description></item>
+<item><title>Tied three</title><link>http://127.0.0.1:8096/fixtures/reader.html?tied=3</link><guid>tied-3</guid><pubDate>Tue, 01 Dec 2026 12:00:00 GMT</pubDate><description><![CDATA[<p>Tied date entry three.</p>]]></description></item>
+</channel></rss>

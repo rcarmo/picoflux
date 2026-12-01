@@ -21,10 +21,14 @@ func (h *handler) showHistoryPage(w http.ResponseWriter, r *http.Request) {
 
 	offset := request.QueryIntParam(r, "offset", 0)
 
-	entries, count, err := withListContent(h.store.NewEntryQueryBuilder(user.ID).
+	builder := h.store.NewEntryQueryBuilder(user.ID).
 		WithStatuses(model.EntryStatusRead).
 		WithSorting("changed_at", "DESC").
-		WithSorting("published_at", "DESC").
+		WithSorting("published_at", "DESC")
+	if user.Theme == "reeder" {
+		builder.WithSorting("id", "DESC")
+	}
+	entries, count, err := withListContent(builder.
 		WithOffset(offset).
 		WithLimit(user.EntriesPerPage), user).GetEntriesWithCount()
 	if err != nil {

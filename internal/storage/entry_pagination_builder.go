@@ -15,22 +15,30 @@ import (
 
 // entryPaginationBuilder is a builder for entry prev/next queries.
 type entryPaginationBuilder struct {
-	db            *sql.DB
-	conditions    []string
-	args          []any
-	entryID       int64
-	order         string
-	direction     string
-	strictListTie bool
+	db               *sql.DB
+	conditions       []string
+	args             []any
+	entryID          int64
+	order            string
+	direction        string
+	strictListTie    bool
+	strictTieColumns []string
+	searchOrdering   string
 }
 
 // WithSearchQuery adds full-text search query to the condition.
 func (e *entryPaginationBuilder) WithSearchQuery(query string) *entryPaginationBuilder {
 	if query != "" {
+		argument := len(e.args) + 1
 		e.conditions = append(e.conditions,
-			fmt.Sprintf("e.id IN (SELECT rowid FROM entries_fts WHERE entries_fts MATCH $%d)", len(e.args)+1),
+			fmt.Sprintf("e.id IN (SELECT rowid FROM entries_fts WHERE entries_fts MATCH $%d)", argument),
 		)
 		e.args = append(e.args, toFTS5Query(query))
+		e.searchOrdering = fmt.Sprintf(
+			"((SELECT bm25(entries_fts, 10.0, 1.0) FROM entries_fts WHERE entries_fts.rowid = e.id AND entries_fts MATCH $%d) "+
+				"+ (julianday('now') - julianday(e.published_at)) * 86400.0 * 0.0000001) ASC",
+			argument,
+		)
 	}
 
 	return e
@@ -106,10 +114,18 @@ func (e *entryPaginationBuilder) WithTags(tags []string) *entryPaginationBuilder
 }
 
 // WithStrictListOrder uses the list query's direction and ID tie-breaker.
-// Reeder's newly added list routes opt into this; legacy routes retain their
-// historical created_at and descending-ID behavior.
-func (e *entryPaginationBuilder) WithStrictListOrder() *entryPaginationBuilder {
-	e.strictListTie = true
+// Callers opt Reeder routes in while legacy routes retain their historical
+// created_at and descending-ID behavior.
+func (e *entryPaginationBuilder) WithStrictListOrder(enabled ...bool) *entryPaginationBuilder {
+	e.strictListTie = len(enabled) == 0 || enabled[0]
+	return e
+}
+
+// WithStrictTieBreakers adds list columns before the final ID tie-breaker.
+func (e *entryPaginationBuilder) WithStrictTieBreakers(columns ...string) *entryPaginationBuilder {
+	for _, column := range columns {
+		e.strictTieColumns = append(e.strictTieColumns, quoteIdentifier(column))
+	}
 	return e
 }
 
@@ -179,7 +195,16 @@ func (e *entryPaginationBuilder) getPrevNextID(tx *sql.Tx) (prevID int64, nextID
 	finalCondition := "ep.id = $" + strconv.Itoa(len(e.args)+1)
 	ordering := fmt.Sprintf("e.%s asc, e.created_at asc, e.id desc", e.order)
 	if e.strictListTie {
-		ordering = fmt.Sprintf("e.%s %s, e.id %s", e.order, direction, direction)
+		parts := make([]string, 0, len(e.strictTieColumns)+3)
+		if e.searchOrdering != "" {
+			parts = append(parts, e.searchOrdering)
+		}
+		parts = append(parts, fmt.Sprintf("e.%s %s", e.order, direction))
+		for _, column := range e.strictTieColumns {
+			parts = append(parts, fmt.Sprintf("e.%s %s", column, direction))
+		}
+		parts = append(parts, fmt.Sprintf("e.id %s", direction))
+		ordering = strings.Join(parts, ", ")
 	}
 	query := fmt.Sprintf(cte, e.order, subCondition, finalCondition, ordering)
 	e.args = append(e.args, e.entryID)

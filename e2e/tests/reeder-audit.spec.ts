@@ -14,9 +14,9 @@ async function setTheme(page: Page, theme = "reeder") {
   await Promise.all([page.waitForURL("**/settings"), form.locator("button[type=submit]").last().click()]);
 }
 
-async function subscribe(page: Page) {
+async function subscribe(page: Page, fixture = "main.xml") {
   await page.goto("/subscribe");
-  await page.locator("#form-url").fill(`http://127.0.0.1:8096/fixtures/main.xml?audit=${Date.now()}-${Math.random()}`);
+  await page.locator("#form-url").fill(`http://127.0.0.1:8096/fixtures/${fixture}?audit=${Date.now()}-${Math.random()}`);
   const form = page.locator("#form-url").locator("xpath=ancestor::form");
   await Promise.all([page.waitForURL(/\/(unread|feeds|feed\/)/), form.locator("button[type=submit]").click()]);
   return page.url();
@@ -120,9 +120,20 @@ test.describe("audit regressions", () => {
     await page.reload();
     await page.locator("[data-reeder-list-settings]").click();
     await expect(mark).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => {
+      (window as any).__heldRAF = [];
+      window.requestAnimationFrame = callback => { (window as any).__heldRAF.push(callback); return (window as any).__heldRAF.length; };
+    });
+    await page.locator("[data-reeder-list-settings]").click();
 
     const theme = page.locator("select[aria-label=Theme]");
     await theme.focus();
+    await page.evaluate(() => {
+      const callbacks = (window as any).__heldRAF.splice(0);
+      for (const callback of callbacks) callback(performance.now());
+    });
+    await expect(theme).toBeFocused();
     const before = await theme.inputValue();
     await page.keyboard.press("ArrowDown");
     const after = await theme.inputValue();
@@ -135,9 +146,42 @@ test.describe("audit regressions", () => {
     await setup(page);
     const row = page.locator(".rc-row").first();
     await touchLongPress(page, ".rc-row");
-    await expect(page.locator(".rc-sheet [role=menuitem]").first()).toBeFocused();
+    const items = page.locator(".rc-sheet [role=menuitem]");
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(items.nth(1)).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(items.first()).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(row.locator(".rc-row-inner")).toBeFocused();
+  });
+
+  test("Back restores the rendered list scroll position", async ({ page }) => {
+    await setup(page);
+    const listScroll = page.locator("[data-pane=list] .rc-scroll");
+    const target = 437;
+    await listScroll.evaluate((el, top) => el.scrollTop = top, target);
+    await expect.poll(() => listScroll.evaluate(el => el.scrollTop)).toBeCloseTo(target, 0);
+    await page.locator(".rc-row").nth(5).locator(".rc-row-inner").evaluate((link: HTMLAnchorElement) => link.click());
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+    await page.goBack();
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "list");
+    await expect.poll(() => listScroll.evaluate(el => el.scrollTop)).toBeCloseTo(target, 0);
+  });
+
+  test("Reeder article neighbours follow tied list order", async ({ page }) => {
+    await login(page);
+    await setTheme(page);
+    await subscribe(page, "tied.xml");
+    await page.evaluate(async () => {
+      await fetch("/reeder/preferences", {method:"POST", headers:{"Content-Type":"application/x-www-form-urlencoded", "X-Csrf-Token":document.body.dataset.csrfToken || ""}, body:new URLSearchParams({csrf:document.body.dataset.csrfToken || "", entry_direction:"desc"})});
+    });
+    await page.goto("/unread");
+    const hrefs = await page.locator(".rc-row-inner").evaluateAll(links => links.slice(0, 3).map(link => link.getAttribute("href")));
+    expect(hrefs).toHaveLength(3);
+    await page.locator(".rc-row-inner").nth(1).evaluate((link: HTMLAnchorElement) => link.click());
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+    await expect(page.locator("[data-pane=article] [data-nav=next]").first()).toHaveAttribute("href", hrefs[2]!);
   });
 
   test("theme switch refreshes offline fallback markup", async ({ page, context }) => {
