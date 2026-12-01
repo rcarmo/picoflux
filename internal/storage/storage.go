@@ -17,13 +17,18 @@ import (
 type Storage struct {
 	db *sql.DB
 
-	reederSourcesMu    sync.Mutex
-	reederSourcesCache map[int64]reederSourcesCacheEntry
+	reederSourcesMu       sync.Mutex
+	reederSourcesCache    map[int64]reederSourcesCacheEntry
+	reederSourcesVersions map[int64]uint64
 }
 
 // NewStorage returns a new Storage.
 func NewStorage(db *sql.DB) *Storage {
-	return &Storage{db: db, reederSourcesCache: make(map[int64]reederSourcesCacheEntry)}
+	return &Storage{
+		db:                    db,
+		reederSourcesCache:    make(map[int64]reederSourcesCacheEntry),
+		reederSourcesVersions: make(map[int64]uint64),
+	}
 }
 
 // DatabaseVersion returns the version of the database which is in use.

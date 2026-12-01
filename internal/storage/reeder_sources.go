@@ -37,8 +37,10 @@ func (s *Storage) InvalidateReederSources(userID int64) {
 	s.reederSourcesMu.Lock()
 	if userID > 0 {
 		delete(s.reederSourcesCache, userID)
+		s.reederSourcesVersions[userID]++
 	} else {
 		clear(s.reederSourcesCache)
+		clear(s.reederSourcesVersions)
 	}
 	s.reederSourcesMu.Unlock()
 }
@@ -49,6 +51,7 @@ func (s *Storage) InvalidateReederSources(userID int64) {
 func (s *Storage) ReederSources(userID int64) (*model.ReederSources, error) {
 	now := time.Now()
 	s.reederSourcesMu.Lock()
+	version := s.reederSourcesVersions[userID]
 	if cached, ok := s.reederSourcesCache[userID]; ok && now.Before(cached.expires) {
 		clone := cloneReederSources(cached.data)
 		s.reederSourcesMu.Unlock()
@@ -72,7 +75,9 @@ func (s *Storage) ReederSources(userID int64) (*model.ReederSources, error) {
 		return nil, err
 	}
 	s.reederSourcesMu.Lock()
-	s.reederSourcesCache[userID] = reederSourcesCacheEntry{expires: now.Add(reederSourcesCacheTTL), data: cloneReederSources(sources)}
+	if s.reederSourcesVersions[userID] == version {
+		s.reederSourcesCache[userID] = reederSourcesCacheEntry{expires: now.Add(reederSourcesCacheTTL), data: cloneReederSources(sources)}
+	}
 	s.reederSourcesMu.Unlock()
 	return sources, nil
 }
