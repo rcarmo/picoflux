@@ -15,6 +15,7 @@
     let sourceRefreshTimer = 0;
     let renderedURL = location.pathname + location.search;
     let committed = null;
+    let retainedListURL = root.dataset.view === "list" ? renderedURL : "";
     let loadingTimer = 0;
     let navigationGeneration = 0;
 
@@ -143,6 +144,7 @@
             }
         }
         root.dataset.view = nextRoot.dataset.view;
+        if (root.dataset.view === "list") retainedListURL = url;
         updatePaneActivation(root.dataset.view, true);
         document.title = doc.title;
         if (mode === "push" && currentURL() !== url) history.pushState({reeder: true}, "", url);
@@ -180,6 +182,19 @@
         window.dispatchEvent(new CustomEvent("picoflux:reeder:before-navigate"));
         const target = new URL(url, location.href);
         if (target.origin !== location.origin) return location.assign(target.href);
+        const targetURL = target.pathname + target.search;
+        if (mode === "replace" && root.dataset.view === "article" && targetURL === retainedListURL && pane("list")) {
+            saveScroll(renderedURL);
+            root.dataset.view = "list";
+            updatePaneActivation("list", true);
+            renderedURL = targetURL;
+            committed = {url: retainedListURL, state: sourceStateForURL(retainedListURL), panes: paneNames.slice()};
+            window.dispatchEvent(new CustomEvent("picoflux:reeder:after-swap"));
+            restoreScroll(retainedListURL);
+            finishLoading(generation);
+            refreshSources(retainedListURL);
+            return;
+        }
         try {
             const beforeState = committed?.state || sourceStateForURL(renderedURL);
             const targetState = sourceStateForURL(target.href);
