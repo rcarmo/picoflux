@@ -156,6 +156,30 @@ func relativeLuminance(color string) float64 {
 	return 0.2126*channels[0] + 0.7152*channels[1] + 0.0722*channels[2]
 }
 
+func TestReederJavascriptBundleUsesSharedPolicyHook(t *testing.T) {
+	if err := GenerateJavascriptBundles(false); err != nil {
+		t.Fatalf("GenerateJavascriptBundles() error: %v", err)
+	}
+	bundle, ok := JavascriptBundles["app.js"]
+	if !ok {
+		t.Fatal("app.js bundle is missing")
+	}
+	for _, token := range [][]byte{
+		[]byte(`trustedTypes.createPolicy("html"`),
+		[]byte("picofluxHTMLPolicy"),
+		[]byte("picofluxInitializeRoot"),
+		[]byte("history.pushState"),
+		[]byte("/reeder/sources"),
+	} {
+		if !bytes.Contains(bundle.Data, token) {
+			t.Errorf("app.js bundle is missing %q", token)
+		}
+	}
+	if count := bytes.Count(bundle.Data, []byte(`createPolicy("html"`)); count != 1 {
+		t.Errorf("html Trusted Types policy creation count = %d, want 1", count)
+	}
+}
+
 func TestReederGlyphsAreBundled(t *testing.T) {
 	if err := GenerateBinaryBundles(); err != nil {
 		t.Fatalf("GenerateBinaryBundles() error: %v", err)
