@@ -1,0 +1,13 @@
+{
+  "name": "picoflux-reeder-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "lint": "sh -c \"cp ../internal/ui/static/js/reeder.js ./reeder.js && eslint reeder.js --config eslint.config.mjs; rc=$?; rm -f reeder.js; exit $rc\""
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "eslint": "^9.39.1"
+  }
+}

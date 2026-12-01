@@ -197,3 +197,9 @@ debian-packages: clean
 	$(MAKE) debian DOCKER_PLATFORM=arm64
 	$(MAKE) debian DOCKER_PLATFORM=arm/v7
 	$(MAKE) debian DOCKER_PLATFORM=riscv64
+
+e2e: lint-js
+	flock /work/.locks/heavy.lock bash e2e/run.sh
+
+lint-js:
+	cd e2e && bun run lint

@@ -233,11 +233,6 @@
     document.addEventListener("visibilitychange", () => { if (document.hidden) saveScroll(); });
     window.addEventListener("pagehide", () => saveScroll());
     restoreScroll();
-})();
-
-(() => {
-    const root = document.querySelector(".rc");
-    if (!root || !window.picofluxHTMLPolicy) return;
 
     const settingsKey = "picoflux:reeder:settings";
     const defaults = {
@@ -248,7 +243,6 @@
     try { settings = {...defaults, ...JSON.parse(localStorage.getItem(settingsKey) || "{}")}; }
     catch (_) { settings = {...defaults}; }
     const saveSettings = () => { try { localStorage.setItem(settingsKey, JSON.stringify(settings)); } catch (_) {} };
-    const policy = window.picofluxHTMLPolicy;
     const csrf = () => document.body.dataset.csrfToken || "";
     const rows = () => [...document.querySelectorAll(".rc-row")];
     const rowData = (row) => ({id: Number(row.dataset.entryId), url: row.querySelector(".rc-row-inner")?.href, title: row.querySelector(".rc-row-title")?.textContent.trim(), read: row.classList.contains("read"), starred: row.querySelector(".rc-row-time")?.textContent.includes("★")});
