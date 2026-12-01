@@ -42,6 +42,15 @@ func TestEntryPaginationMatchesListOrderForTiedDates(t *testing.T) {
 			if err != nil {
 				t.Fatalf("list IDs: %v", err)
 			}
+			position, total, err := store.NewEntryQueryBuilder(user.ID).
+				WithFeedID(feed.ID).
+				WithStarred(true).
+				WithSorting("published_at", test.direction).
+				WithSorting("id", test.direction).
+				EntryPositionAndCount(entries[1])
+			if err != nil || position != 2 || total != 3 {
+				t.Errorf("position/count = %d/%d err=%v, want 2/3", position, total, err)
+			}
 			if len(list) != 3 || list[1] != entries[1] {
 				t.Fatalf("list order = %v, expected middle entry %d", list, entries[1])
 			}

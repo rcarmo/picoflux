@@ -60,6 +60,37 @@ func TestReederServerRenderedLayouts(t *testing.T) {
 		}
 	})
 
+	t.Run("search includes no-JS form and canonical filters", func(t *testing.T) {
+		page := fixture.request(t, "GET", "/search?q=content&unread=1", nil)
+		fixture.h.showSearchPage(page.recorder, page.request)
+		body := requireRenderedReederPage(t, page.recorder.Code, page.recorder.Body.String(), `class="rc-search-inline"`)
+		for _, want := range []string{`method="get"`, `name="q"`, `/search?q=content&amp;unread=1`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("search render missing %q", want)
+			}
+		}
+	})
+
+	t.Run("feed all close returns to all with page", func(t *testing.T) {
+		params := map[string]string{"feedID": int64String(fixture.feed.ID), "entryID": int64String(fixture.entries[0].ID)}
+		page := fixture.request(t, "GET", "/feed/"+int64String(fixture.feed.ID)+"/entry/"+int64String(fixture.entries[0].ID), params)
+		fixture.h.showFeedEntryPage(page.recorder, page.request)
+		body := requireRenderedReederPage(t, page.recorder.Code, page.recorder.Body.String(), `data-view="article"`)
+		want := `href="/feed/` + int64String(fixture.feed.ID) + `/entries/all"`
+		if !strings.Contains(body, want) {
+			t.Errorf("feed all close target missing %q", want)
+		}
+	})
+
+	t.Run("sources landing hides inactive panes at mobile", func(t *testing.T) {
+		page := fixture.request(t, "GET", "/sources", nil)
+		fixture.h.showReederSourcesPage(page.recorder, page.request)
+		body := requireRenderedReederPage(t, page.recorder.Code, page.recorder.Body.String(), `data-view="sources"`)
+		if !strings.Contains(body, `<main class="rc"`) || !strings.Contains(body, `aria-current="page"`) {
+			t.Errorf("sources landing lacks main landmark or active filter semantics")
+		}
+	})
+
 	t.Run("settings in article pane", func(t *testing.T) {
 		page := fixture.request(t, "GET", "/settings", nil)
 		fixture.h.showSettingsPage(page.recorder, page.request)

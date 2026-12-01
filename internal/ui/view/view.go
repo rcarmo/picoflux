@@ -8,6 +8,8 @@ import (
 
 	"miniflux.app/v2/internal/config"
 	"miniflux.app/v2/internal/http/request"
+	"miniflux.app/v2/internal/model"
+	"miniflux.app/v2/internal/storage"
 	"miniflux.app/v2/internal/template"
 	"miniflux.app/v2/internal/ui/static"
 )
@@ -17,6 +19,8 @@ type view struct {
 	tpl    *template.Engine
 	r      *http.Request
 	params map[string]any
+	store  *storage.Storage
+	layout *reederLayout
 }
 
 // Set adds a new template argument.
@@ -27,6 +31,11 @@ func (v *view) Set(param string, value any) *view {
 
 // Render executes the template with arguments.
 func (v *view) Render(template string) []byte {
+	if v.store != nil && v.layout != nil {
+		if user, ok := v.params["user"].(*model.User); ok {
+			prepareReederEntryList(v, user, v.store, *v.layout)
+		}
+	}
 	return v.tpl.Render(template+".html", v.params)
 }
 
@@ -35,7 +44,7 @@ func New(tpl *template.Engine, r *http.Request) *view {
 	webSession := request.WebSession(r)
 	theme := webSession.Theme()
 	flashSuccessMessage, flashErrorMessage := webSession.ConsumeMessages()
-	return &view{tpl, r, map[string]any{
+	return &view{tpl: tpl, r: r, params: map[string]any{
 		"menu":                "",
 		"csrf":                webSession.CSRF(),
 		"flashSuccessMessage": flashSuccessMessage,

@@ -44,6 +44,9 @@ func reederLayoutForRequest(r *http.Request) reederLayout {
 	layout := reederLayout{view: "article", filter: "unread", scope: "all", scopeType: "all", unreadURL: "/unread", starredURL: "/starred", allURL: "/entries/all", markAllURL: "/mark-all-as-read", searchURL: "/search"}
 
 	switch {
+	case path == "/sources":
+		layout.view = "sources"
+		layout.list = true
 	case path == "/unread" || path == "/starred" || path == "/entries/all" || path == "/history":
 		layout.view = "list"
 		layout.list = true
@@ -93,16 +96,19 @@ func reederLayoutForRequest(r *http.Request) reederLayout {
 		layout.filter = "unread"
 	case strings.HasPrefix(path, "/starred") || strings.HasSuffix(path, "/entries/starred"):
 		layout.filter = "starred"
-	case path == "/entries/all" || strings.HasPrefix(path, "/entries/all/entry/") || strings.HasSuffix(path, "/entries/all") || path == "/history":
+	case path == "/entries/all" || strings.HasPrefix(path, "/entries/all/entry/") || strings.HasSuffix(path, "/entries/all") || strings.HasSuffix(path, "/entry/"+r.PathValue("entryID")) && layout.scopeType != "all" || path == "/history":
 		layout.filter = "all"
 	case path == "/search" || strings.HasPrefix(path, "/search/entry/"):
 		layout.filter = "all"
 		if r.URL.Query().Get("unread") == "1" {
 			layout.filter = "unread"
 		}
-		layout.unreadURL = "/search?q=" + r.URL.Query().Get("q") + "&unread=1"
+		query := url.Values{"q": {r.URL.Query().Get("q")}}
+		allQuery := "/search?" + query.Encode()
+		query.Set("unread", "1")
+		layout.unreadURL = "/search?" + query.Encode()
 		layout.starredURL = ""
-		layout.allURL = "/search?q=" + r.URL.Query().Get("q")
+		layout.allURL = allQuery
 		layout.listURL = layout.unreadURL
 		if layout.filter == "all" {
 			layout.listURL = layout.allURL
@@ -113,7 +119,8 @@ func reederLayoutForRequest(r *http.Request) reederLayout {
 		layout.unreadURL = ""
 		layout.starredURL = ""
 		layout.markAllURL = ""
-		layout.allURL = strings.Split(path, "/entry/")[0]
+		parts := strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/tags/"), "/")
+		layout.allURL = "/tags/" + parts[0] + "/entries/all"
 	}
 
 	switch layout.scopeType {
@@ -140,10 +147,15 @@ func reederLayoutForRequest(r *http.Request) reederLayout {
 			layout.listURL = "/history"
 		case strings.HasPrefix(path, "/search"):
 			layout.entryPrefix = "/search/entry/"
-			layout.listURL = "/search"
+			if layout.filter == "unread" {
+				layout.listURL = layout.unreadURL
+			} else {
+				layout.listURL = layout.allURL
+			}
 		case strings.HasPrefix(path, "/tags/"):
-			base := strings.Split(path, "/entry/")[0]
-			layout.entryPrefix = "/tags/" + strings.TrimPrefix(strings.Split(base, "/entries/")[0], "/tags/") + "/entry/"
+			escaped := r.URL.EscapedPath()
+			parts := strings.Split(strings.TrimPrefix(escaped, "/tags/"), "/")
+			layout.entryPrefix = "/tags/" + parts[0] + "/entry/"
 			layout.listURL = layout.allURL
 		case layout.filter == "starred":
 			layout.entryPrefix = "/starred/entry/"
@@ -185,15 +197,11 @@ type reederPagination struct {
 	ShowPrev    bool
 }
 
-func prepareReederEntryList(v *view, r *http.Request, store *storage.Storage, layout reederLayout) {
+func prepareReederEntryList(v *view, user *model.User, store *storage.Storage, layout reederLayout) {
 	if layout.selectedEntry == 0 {
 		return
 	}
-	user, err := store.UserByID(request.UserID(r))
-	if err != nil || user == nil {
-		return
-	}
-
+	r := v.r
 	build := func() *storage.EntryQueryBuilder {
 		builder := store.NewEntryQueryBuilder(user.ID)
 		switch layout.scopeType {
@@ -230,27 +238,33 @@ func prepareReederEntryList(v *view, r *http.Request, store *storage.Storage, la
 		return builder
 	}
 
-	ids, err := build().GetEntryIDs()
-	if err != nil {
+	position, total, err := build().EntryPositionAndCount(layout.selectedEntry)
+	if err != nil || position < 1 {
 		return
 	}
-	index := -1
-	for i, id := range ids {
-		if id == layout.selectedEntry {
-			index = i
-			break
-		}
-	}
-	if index < 0 {
-		return
-	}
-	offset := (index / user.EntriesPerPage) * user.EntriesPerPage
+	offset := ((position - 1) / user.EntriesPerPage) * user.EntriesPerPage
 	entries, err := build().WithOffset(offset).WithLimit(user.EntriesPerPage).WithContentPrefix(4096).WithEnclosures().GetEntries()
 	if err != nil || len(entries) == 0 {
 		return
 	}
 	v.params["entries"] = entries
-	v.params["pagination"] = makeReederPagination(layout.listURL, len(ids), offset, user.EntriesPerPage)
+	listURL := withOffset(layout.listURL, offset)
+	v.params["pagination"] = makeReederPagination(listURL, total, offset, user.EntriesPerPage)
+	v.params["reederListURL"] = listURL
+}
+
+func withOffset(rawURL string, offset int) string {
+	if offset <= 0 || rawURL == "" {
+		return rawURL
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	query := parsed.Query()
+	query.Set("offset", strconv.Itoa(offset))
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
 }
 
 func makeReederPagination(route string, total, offset, limit int) reederPagination {
@@ -302,7 +316,8 @@ func NewWithStore(tpl *uiTemplate.Engine, r *http.Request, store *storage.Storag
 		v.params["reederMarkAllURL"] = layout.markAllURL
 		v.params["reederSearchURL"] = layout.searchURL
 		v.params["reederSelectedEntryID"] = layout.selectedEntry
-		prepareReederEntryList(v, r, store, layout)
+		v.store = store
+		v.layout = &layout
 	}
 	return v
 }

@@ -101,9 +101,14 @@ func (f *funcMap) Map() template.FuncMap {
 		"theme_color":             model.ThemeColor,
 		"entryExcerpt":            entryExcerpt,
 		"entryThumbnail":          entryThumbnail,
+		"entryThumbnailAlt":       entryThumbnailAlt,
 		"entryContentWithoutHero": entryContentWithoutHero,
 		"dayGroup": func(tz string, t time.Time) string {
 			return localizedDayGroup(locale.NewPrinter("en_US"), tz, t)
+		},
+		"entryListTime": entryListTime,
+		"entryDateline": func(tz string, t time.Time) string {
+			return localizedDayGroup(locale.NewPrinter("en_US"), tz, t) + " at " + timezone.Convert(tz, t).Format("3:04 PM")
 		},
 		"iconPath": f.iconPath,
 		"icon":     f.iconFunc(),
@@ -241,82 +246,102 @@ func truncateExcerpt(text string, n int) string {
 	return strings.TrimSpace(string(runes[:cut])) + "…"
 }
 
-func entryThumbnail(entry *model.Entry) string {
+type entryThumbnailSelection struct {
+	URL        string
+	MimeType   string
+	ImageIndex int
+	Alt        string
+	Enclosure  bool
+}
+
+func selectEntryThumbnail(entry *model.Entry) entryThumbnailSelection {
+	selection := entryThumbnailSelection{ImageIndex: -1}
 	if entry == nil {
+		return selection
+	}
+
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(entry.Content))
+	for _, enclosure := range entry.Enclosures {
+		if enclosure == nil || !strings.HasPrefix(strings.ToLower(enclosure.MimeType), "image/") {
+			continue
+		}
+		if raw := usableThumbnailURL(enclosure.URL); raw != "" {
+			selection.URL = raw
+			selection.MimeType = enclosure.MimeType
+			selection.Enclosure = true
+			if doc != nil {
+				doc.Find("img").EachWithBreak(func(index int, image *goquery.Selection) bool {
+					if candidateURL, alt := firstUsableImageURL(image); candidateURL == raw {
+						selection.ImageIndex = index
+						selection.Alt = alt
+						return false
+					}
+					return true
+				})
+			}
+			return selection
+		}
+	}
+	if doc == nil {
+		return selection
+	}
+
+	doc.Find("img").EachWithBreak(func(index int, image *goquery.Selection) bool {
+		if raw, alt := firstUsableImageURL(image); raw != "" {
+			selection.URL = raw
+			selection.MimeType = "image/*"
+			selection.ImageIndex = index
+			selection.Alt = alt
+			return false
+		}
+		return true
+	})
+	return selection
+}
+
+func firstUsableImageURL(image *goquery.Selection) (string, string) {
+	alt, _ := image.Attr("alt")
+	if source, ok := image.Attr("src"); ok {
+		if raw := usableThumbnailURL(source); raw != "" {
+			return raw, alt
+		}
+	}
+	if sourceSet, ok := image.Attr("srcset"); ok {
+		for _, candidate := range sanitizer.ParseSrcSetAttribute(sourceSet) {
+			if raw := usableThumbnailURL(candidate.ImageURL); raw != "" {
+				return raw, alt
+			}
+		}
+	}
+	return "", alt
+}
+
+func entryThumbnail(entry *model.Entry) string {
+	selection := selectEntryThumbnail(entry)
+	if selection.URL == "" {
 		return ""
 	}
-	for _, enclosure := range entry.Enclosures {
-		if enclosure != nil && strings.HasPrefix(strings.ToLower(enclosure.MimeType), "image/") {
-			if thumbnailURL := usableThumbnailURL(enclosure.URL); thumbnailURL != "" {
-				return proxifyThumbnailURL(thumbnailURL, enclosure.MimeType)
-			}
-		}
-	}
+	return proxifyThumbnailURL(selection.URL, selection.MimeType)
+}
 
-	tokenizer := xhtml.NewTokenizer(strings.NewReader(entry.Content))
-	for {
-		switch tokenType := tokenizer.Next(); tokenType {
-		case xhtml.ErrorToken:
-			return ""
-		case xhtml.StartTagToken, xhtml.SelfClosingTagToken:
-			name, hasAttributes := tokenizer.TagName()
-			if !strings.EqualFold(string(name), "img") || !hasAttributes {
-				continue
-			}
-
-			var source, sourceSet string
-			for {
-				key, value, more := tokenizer.TagAttr()
-				switch strings.ToLower(string(key)) {
-				case "src":
-					source = string(value)
-				case "srcset":
-					sourceSet = string(value)
-				}
-				if !more {
-					break
-				}
-			}
-			if thumbnailURL := usableThumbnailURL(source); thumbnailURL != "" {
-				return proxifyThumbnailURL(thumbnailURL, "image/*")
-			}
-			for _, candidate := range sanitizer.ParseSrcSetAttribute(sourceSet) {
-				if thumbnailURL := usableThumbnailURL(candidate.ImageURL); thumbnailURL != "" {
-					return proxifyThumbnailURL(thumbnailURL, "image/*")
-				}
-			}
-		}
-	}
+func entryThumbnailAlt(entry *model.Entry) string {
+	return selectEntryThumbnail(entry).Alt
 }
 
 func entryContentWithoutHero(entry *model.Entry) string {
 	if entry == nil || entry.Content == "" {
 		return ""
 	}
-	var heroEnclosureURL string
-	for _, enclosure := range entry.Enclosures {
-		if enclosure != nil && strings.HasPrefix(strings.ToLower(enclosure.MimeType), "image/") {
-			if heroEnclosureURL = usableThumbnailURL(enclosure.URL); heroEnclosureURL != "" {
-				break
-			}
-		}
+	selection := selectEntryThumbnail(entry)
+	if selection.ImageIndex < 0 {
+		return entry.Content
 	}
 
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(entry.Content))
 	if err != nil {
 		return entry.Content
 	}
-	first := doc.Find("img").First()
-	if first.Length() == 0 {
-		return entry.Content
-	}
-	if heroEnclosureURL != "" {
-		contentURL, _ := first.Attr("src")
-		if usableThumbnailURL(contentURL) != heroEnclosureURL {
-			return entry.Content
-		}
-	}
-	first.Remove()
+	doc.Find("img").Eq(selection.ImageIndex).Remove()
 	body, err := doc.FindMatcher(goquery.Single("body")).Html()
 	if err != nil {
 		return entry.Content
@@ -337,6 +362,21 @@ func proxifyThumbnailURL(mediaURL, mimeType string) string {
 		return mediaproxy.ProxifyRelativeURL(mediaURL)
 	}
 	return mediaURL
+}
+
+func entryListTime(tz string, t time.Time) string {
+	localized := timezone.Convert(tz, t)
+	now := timezone.Convert(tz, time.Now())
+	if localized.Year() == now.Year() && localized.YearDay() == now.YearDay() {
+		return localized.Format("3:04 PM")
+	}
+	if now.Sub(localized) < 6*24*time.Hour {
+		return localized.Format("Mon 3:04 PM")
+	}
+	if localized.Year() == now.Year() {
+		return localized.Format("Jan 2")
+	}
+	return localized.Format("Jan 2, 2006")
 }
 
 func localizedDayGroup(printer *locale.Printer, tz string, t time.Time) string {

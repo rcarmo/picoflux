@@ -98,7 +98,7 @@ func (h *handler) showReederSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	view := view.NewWithStore(h.tpl, r, h.store)
+	view := view.New(h.tpl, r)
 	view.Set("sources", sources)
 	response.HTML(w, r, view.Render("reeder_sources"))
 }

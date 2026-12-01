@@ -34,6 +34,7 @@ func Serve(store *storage.Storage, pool *worker.Pool) http.Handler {
 	mux.HandleFunc("GET /favicon.ico", handler.showFavicon)
 	mux.HandleFunc("GET /manifest.json", handler.showWebManifest)
 	mux.HandleFunc("GET /reeder/sources", handler.showReederSources)
+	mux.HandleFunc("GET /sources", handler.showReederSourcesPage)
 
 	// New subscription pages.
 	mux.HandleFunc("GET /subscribe", handler.showAddSubscriptionPage)

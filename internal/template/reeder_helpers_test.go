@@ -66,6 +66,7 @@ func TestEntryThumbnail(t *testing.T) {
 		},
 		{"content src", &model.Entry{Content: `<p><img alt="x" src="https://example.com/src.jpg"></p>`}, "https://example.com/src.jpg", false},
 		{"srcset first valid", &model.Entry{Content: `<img src="data:image/png,x" srcset="/relative.png 1x, https://example.com/one.png 1x, https://example.com/two.png 2x">`}, "https://example.com/one.png", false},
+		{"rejects earlier data icon", &model.Entry{Content: `<img alt="icon" src="data:image/png,x"><img alt="lead" srcset="file:///bad 1x, https://example.com/lead.png 2x">`}, "https://example.com/lead.png", false},
 		{"invalid enclosure then content", &model.Entry{Content: `<img src="https://example.com/content.jpg">`, Enclosures: model.EnclosureList{{URL: "file:///tmp/a.png", MimeType: "image/png"}}}, "https://example.com/content.jpg", false},
 		{"relative ignored", &model.Entry{Content: `<img src="/relative.jpg">`}, "", false},
 		{"data ignored", &model.Entry{Content: `<img src="data:image/png;base64,abc">`}, "", false},
@@ -104,6 +105,16 @@ func TestEntryContentWithoutHero(t *testing.T) {
 	different := entryContentWithoutHero(&model.Entry{Content: content, Enclosures: model.EnclosureList{{URL: "https://example.com/enclosure.jpg", MimeType: "image/jpeg"}}})
 	if !strings.Contains(different, "hero.jpg") {
 		t.Errorf("distinct content image was removed: %s", different)
+	}
+
+	ignored := `<img alt="icon" src="data:image/png,x"><img alt="lead" src="https://example.com/lead.jpg"><p>Tail</p>`
+	selected := &model.Entry{Content: ignored}
+	removed := entryContentWithoutHero(selected)
+	if !strings.Contains(removed, "data:image/png,x") || strings.Contains(removed, "lead.jpg") {
+		t.Errorf("wrong image removed after rejected candidate: %s", removed)
+	}
+	if got := entryThumbnailAlt(selected); got != "lead" {
+		t.Errorf("thumbnail alt = %q, want lead", got)
 	}
 }
 

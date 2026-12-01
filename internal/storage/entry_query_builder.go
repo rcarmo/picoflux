@@ -567,6 +567,29 @@ func (e *EntryQueryBuilder) GetEntryIDs() ([]int64, error) {
 // GetEntryIDsWithCount returns a list of entry IDs and the total count of
 // matching rows (ignoring limit/offset). It uses two queries: one to count
 // all matching rows and one to fetch the paginated IDs.
+func (e *EntryQueryBuilder) EntryPositionAndCount(entryID int64) (int, int, error) {
+	order := strings.Join(e.sortExpressions, ", ")
+	if order == "" {
+		order = "e.id ASC"
+	}
+	query := `WITH ranked AS (
+		SELECT e.id, row_number() OVER (ORDER BY ` + order + `) AS position, count(*) OVER () AS total
+		FROM entries e
+		INNER JOIN feeds f ON f.id=e.feed_id
+		INNER JOIN categories c ON c.id=f.category_id
+		WHERE ` + e.buildCondition() + `
+	) SELECT position, total FROM ranked WHERE id = $` + strconv.Itoa(len(e.args)+1)
+	args := append(append([]any{}, e.args...), entryID)
+	var position, total int
+	if err := e.store.db.QueryRow(query, args...).Scan(&position, &total); err != nil {
+		if err == sql.ErrNoRows {
+			return 0, 0, nil
+		}
+		return 0, 0, fmt.Errorf("store: unable to get entry position: %w", err)
+	}
+	return position, total, nil
+}
+
 func (e *EntryQueryBuilder) GetEntryIDsWithCount() ([]int64, int, error) {
 	total, err := e.CountEntries()
 	if err != nil {
