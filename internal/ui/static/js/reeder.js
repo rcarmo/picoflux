@@ -115,6 +115,8 @@
         const target = new URL(url, location.href);
         if (target.origin !== location.origin) return location.assign(target.href);
         try {
+            const beforeState = sourceStateForURL(currentURL());
+            const targetState = sourceStateForURL(target.href);
             const panes = target.pathname.endsWith("/sources") ? "all" : "list,article";
             currentNavigationPanes = panes === "all" ? paneNames : panes.split(",");
             const response = await fetchDocument(target.href, {headers: {"X-Reeder-Panes": panes}});
@@ -123,7 +125,7 @@
             await new Promise(requestAnimationFrame);
             applyDocument(doc, target.pathname + target.search, mode);
             finishLoading();
-            refreshSources(target.href);
+            if (beforeState.filter !== targetState.filter || beforeState.scope !== targetState.scope) refreshSources(target.href);
         } catch (error) {
             finishLoading();
             if (error.name !== "AbortError") location.assign(target.href);
