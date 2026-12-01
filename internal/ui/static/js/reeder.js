@@ -158,7 +158,7 @@
             if (name === "list" && syncListPane(current, next)) { continue; }
             if (current.innerHTML !== next.innerHTML) current.replaceWith(next);
         }
-        if (nextRoot.dataset.rowEntryId) {
+        if (nextRoot.dataset.rowEntryId && requestMutationRevision === retainedListMutationRevision && retainedListPendingWrites === 0) {
             const row = document.querySelector(`.rc-row[data-entry-id="${window.CSS.escape(nextRoot.dataset.rowEntryId)}"]`);
             if (row) {
                 document.querySelectorAll(".rc-row.selected").forEach(item => item.classList.remove("selected"));
@@ -192,6 +192,10 @@
         if (mode === "replace") history.replaceState({reeder: true}, "", url);
         renderedURL = url;
         committed = {url, state, panes: responsePanes.slice()};
+        if (root.dataset.view === "list" && retainedListDirty && retainedListPendingWrites === 0) {
+            retainedListReconcileAfterWrites = true;
+            scheduleRetainedReconciliation(navigationGeneration, retainedListURL || url);
+        }
         window.picofluxInitializeRoot?.(root);
         window.dispatchEvent(new CustomEvent("picoflux:reeder:after-swap"));
         restoreScroll(url);
@@ -242,12 +246,14 @@
             if (retainedListPendingWrites || generation !== navigationGeneration || root.dataset.view !== "list" || renderedURL !== targetURL || retainedListURL !== targetURL) return;
             if (attempts === 1) retainedListDirty = true;
             await revalidateRetainedList(generation);
+            if (generation === navigationGeneration && renderedURL === targetURL && root.dataset.view === "list") refreshSources(targetURL);
             if (attempts > 1 && generation === navigationGeneration && renderedURL === targetURL) scheduleRetainedReconciliation(generation, targetURL, attempts - 1, attempts === 3 ? 150 : 750);
         }, delay);
     }
 
     function finishRetainedListWrite(write) {
         retainedListPendingWrites = Math.max(0, retainedListPendingWrites - 1);
+        retainedListMutationRevision++;
         retainedListDirty = true;
         const navigated = write.generation !== navigationGeneration || write.renderedURL !== renderedURL;
         const canPublishFresh = write.fresh && navigated && write.revision === retainedListMutationRevision && retainedListPendingWrites === 0 && !retainedListReconcileAfterWrites;

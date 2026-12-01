@@ -234,6 +234,55 @@ test.describe("audit regressions", () => {
     await expect(page).toHaveURL("/starred");
     release();
     await expect(page.locator(`.rc-row[data-entry-id="${id}"]`)).toHaveCount(1);
+    await expect(page.locator(".rc-source-list .rc-src.smart .rc-count")).toHaveText("1");
+  });
+
+  test("write settlement invalidates an already-started cross-scope navigation", async ({ page }) => {
+    await setup(page);
+    await page.goto("/entries/all");
+    const row = page.locator(".rc-row").first();
+    const id = Number(await row.getAttribute("data-entry-id"));
+    const article = await row.locator(".rc-row-inner").getAttribute("href");
+    if (!article) throw new Error("article URL missing");
+    if ((await row.locator(".rc-row-time").textContent())?.includes("★")) {
+      await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
+    }
+    await page.goto(article);
+
+    let postRelease!: () => void;
+    const postGate = new Promise<void>(resolve => postRelease = resolve);
+    let postStarted!: () => void;
+    const postStartedGate = new Promise<void>(resolve => postStarted = resolve);
+    await page.route(`**/entry/star/${id}`, async route => {
+      postStarted();
+      await postGate;
+      try { await route.continue(); } catch {}
+    });
+
+    let listPayload!: Awaited<ReturnType<typeof page.request.fetch>>;
+    let listCaptured!: () => void;
+    const listCapturedGate = new Promise<void>(resolve => listCaptured = resolve);
+    let listRelease!: () => void;
+    const listReleaseGate = new Promise<void>(resolve => listRelease = resolve);
+    await page.route("**/starred", async route => {
+      if (route.request().headers()["x-reeder-panes"] !== "list,article") return route.continue();
+      listPayload = await route.fetch();
+      listCaptured();
+      await listReleaseGate;
+      await route.fulfill({response:listPayload});
+    });
+
+    await page.keyboard.press("s");
+    await postStartedGate;
+    void page.evaluate(() => { void (window as any).picofluxReederNavigate("/starred"); });
+    await listCapturedGate;
+    const postSettled = page.waitForResponse(response => response.url().endsWith(`/entry/star/${id}`) && response.status() === 200);
+    postRelease();
+    await postSettled;
+    listRelease();
+    await expect(page).toHaveURL("/starred");
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"]`)).toHaveCount(1);
+    await expect(page.locator(".rc-source-list .rc-src.smart .rc-count")).toHaveText("1");
   });
 
   test("pre-mutation retained payload cannot erase an acknowledged star", async ({ page }) => {
