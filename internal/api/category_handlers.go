@@ -13,7 +13,9 @@ import (
 	"miniflux.app/v2/internal/config"
 	"miniflux.app/v2/internal/http/request"
 	"miniflux.app/v2/internal/http/response"
+	"miniflux.app/v2/internal/locale"
 	"miniflux.app/v2/internal/model"
+	"miniflux.app/v2/internal/storage"
 	"miniflux.app/v2/internal/validator"
 )
 
@@ -33,6 +35,10 @@ func (h *handler) createCategoryHandler(w http.ResponseWriter, r *http.Request) 
 
 	category, err := h.store.CreateCategory(userID, &categoryCreationRequest)
 	if err != nil {
+		if errors.Is(err, storage.ErrCategoryAlreadyExists) {
+			response.JSONBadRequest(w, r, locale.NewLocalizedError("error.category_already_exists").Error())
+			return
+		}
 		response.JSONServerError(w, r, err)
 		return
 	}
@@ -74,6 +80,10 @@ func (h *handler) updateCategoryHandler(w http.ResponseWriter, r *http.Request) 
 	categoryModificationRequest.Patch(category)
 
 	if err := h.store.UpdateCategory(category); err != nil {
+		if errors.Is(err, storage.ErrCategoryAlreadyExists) {
+			response.JSONBadRequest(w, r, locale.NewLocalizedError("error.category_already_exists").Error())
+			return
+		}
 		response.JSONServerError(w, r, err)
 		return
 	}

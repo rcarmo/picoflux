@@ -348,3 +348,15 @@ func TestParseOpmlWithMinifluxSettings(t *testing.T) {
 		t.Errorf("Subscription is different:\ngot:  %+v\nwant: %+v", subscriptions[0], expected)
 	}
 }
+
+func TestParserRejectsTrailingDocumentData(t *testing.T) {
+	document := `<?xml version="1.0"?><opml version="2.0"><body></body></opml>`
+	for _, trailing := range []string{`<opml version="2.0"><body></body></opml>`, `<broken`, `junk`} {
+		if _, err := parse(bytes.NewBufferString(document + trailing)); err == nil {
+			t.Errorf("trailing data %q should be rejected", trailing)
+		}
+	}
+	if _, err := parse(bytes.NewBufferString(document + " \n\t<!-- valid -->")); err != nil {
+		t.Fatalf("trailing whitespace should be accepted: %v", err)
+	}
+}

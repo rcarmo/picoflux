@@ -17,6 +17,21 @@ project_is_ci() {
 project_name_valid() {
   case "$1" in ''|*[!A-Za-z0-9._-]*|.*|-*) return 1;; esac
 }
+project_automatic_base() {
+  local path="$1"
+  [[ "$path" == /tmp && "$(uname -s 2>/dev/null)" == Darwin ]] || { printf '%s\n' "$path"; return; }
+  (cd -- "$path" 2>/dev/null && pwd -P)
+}
+project_ci_runner_temp() {
+  local path="${RUNNER_TEMP:-}"
+  case "$path" in
+    [A-Za-z]:\\*|[A-Za-z]:/*)
+      command -v cygpath >/dev/null 2>&1 || { echo 'RUNNER_TEMP is a Windows path but cygpath is unavailable' >&2; return 1; }
+      cygpath -u "$path"
+      ;;
+    *) printf '%s\n' "$path";;
+  esac
+}
 project_path_usable() {
   local path="$1" parent ancestor
   case "$path" in /*) ;; *) return 1;; esac
@@ -54,15 +69,17 @@ project_tmp_resolve() {
   if [[ -n "$explicit_base_root" ]]; then printf '%s\n' "$explicit_base_root"; return; fi
   # CI never selects a host workspace mount; a local host uses workspace then system temp.
   # workspace_base is injectable only through the sourced API for isolated validation.
-  local bases=()
+  local bases=() runner_temp
   if project_is_ci; then
-    bases=("${RUNNER_TEMP:-}" "$PROJECT_ORIGINAL_TMPDIR" /tmp)
+    runner_temp="$(project_ci_runner_temp)" || return
+    bases=("$runner_temp" "$PROJECT_ORIGINAL_TMPDIR" /tmp)
   else
     if [[ ! -d "$workspace_base" && ! -d "${workspace_base%/*}" ]]; then workspace_base=''; fi
     bases=("$workspace_base" /tmp)
   fi
   for base in "${bases[@]}"; do
     [[ -n "$base" ]] || continue
+    base="$(project_automatic_base "$base")" || continue
     candidate="${base%/}/$project"
     if project_path_usable "$candidate"; then printf '%s\n' "$candidate"; return; fi
   done

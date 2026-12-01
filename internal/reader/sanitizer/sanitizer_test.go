@@ -287,6 +287,63 @@ func TestRelativeURL(t *testing.T) {
 	}
 }
 
+func TestBlockedResourceUsesStructuredHostname(t *testing.T) {
+	testCases := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "uppercase host",
+			input:    `<img src="https://STATS.WORDPRESS.COM/tracker.png">`,
+			expected: ``,
+		},
+		{
+			name:     "similar host remains",
+			input:    `<img src="https://stats.wordpress.com.example.org/tracker.png">`,
+			expected: `<img src="https://stats.wordpress.com.example.org/tracker.png" loading="lazy">`,
+		},
+		{
+			name:     "similar path remains",
+			input:    `<a href="https://twitter.com/shared-news">news</a>`,
+			expected: `<a href="https://twitter.com/shared-news" rel="noopener noreferrer" referrerpolicy="no-referrer" target="_blank">news</a>`,
+		},
+		{
+			name:     "uppercase srcset host",
+			input:    `<img srcset="https://STATS.WORDPRESS.COM/tracker.png 1x" src="https://example.org/image.png">`,
+			expected: `<img srcset="https://STATS.WORDPRESS.COM/tracker.png 1x" src="https://example.org/image.png" loading="lazy">`,
+		},
+		{
+			name:     "relative blocked resource",
+			input:    `<img src="/image.png">`,
+			expected: `<img src="https://stats.wordpress.com/image.png" loading="lazy">`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			baseURL := "https://example.org/"
+			if tc.name == "relative blocked resource" {
+				baseURL = "https://stats.wordpress.com/base/"
+				if output := sanitizeHTMLWithDefaultOptions(baseURL, tc.input); output != "" {
+					t.Fatalf("blocked relative resource output %q", output)
+				}
+				return
+			}
+			if tc.name == "uppercase srcset host" {
+				want := `<img src="https://example.org/image.png" loading="lazy">`
+				if output := sanitizeHTMLWithDefaultOptions(baseURL, tc.input); output != want {
+					t.Fatalf("got %q, want %q", output, want)
+				}
+				return
+			}
+			if output := sanitizeHTMLWithDefaultOptions(baseURL, tc.input); output != tc.expected {
+				t.Fatalf("got %q, want %q", output, tc.expected)
+			}
+		})
+	}
+}
+
 func TestProtocolRelativeURL(t *testing.T) {
 	input := `This <a href="//static.example.org/index.html">link is relative</a>.`
 	expected := `This <a href="https://static.example.org/index.html" rel="noopener noreferrer" referrerpolicy="no-referrer" target="_blank">link is relative</a>.`

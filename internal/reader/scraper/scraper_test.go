@@ -114,6 +114,30 @@ func TestParseRelativeBaseURLWithCustomRules(t *testing.T) {
 	}
 }
 
+func TestResolveRelativeBaseURLWithCustomRules(t *testing.T) {
+	html := `<html><head><base href="../assets/"></head><body><article><img src="image.jpg"></article></body></html>`
+	baseURL, _, err := findContentUsingCustomRulesWithPageURL(strings.NewReader(html), "article", "https://example.org/posts/entry")
+	if err != nil {
+		t.Fatalf(`Scraping error: %v`, err)
+	}
+
+	if baseURL != "https://example.org/assets/" {
+		t.Errorf(`Unexpected base URL, got %q`, baseURL)
+	}
+}
+
+func TestRejectNonHTTPBaseURLWithCustomRules(t *testing.T) {
+	html := `<html><head><base href="file:///tmp/"></head><body><article>content</article></body></html>`
+	baseURL, _, err := findContentUsingCustomRulesWithPageURL(strings.NewReader(html), "article", "https://example.org/entry")
+	if err != nil {
+		t.Fatalf(`Scraping error: %v`, err)
+	}
+
+	if baseURL != "" {
+		t.Errorf(`Unexpected base URL, got %q`, baseURL)
+	}
+}
+
 func TestParseEmptyBaseURLWithCustomRules(t *testing.T) {
 	html := `<html><head><base href=" "></head><body><img src="image.jpg"></body></html>`
 	baseURL, _, err := findContentUsingCustomRules(strings.NewReader(html), "img")

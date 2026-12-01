@@ -4,11 +4,14 @@
 package storage // import "miniflux.app/v2/internal/storage"
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"golang.org/x/crypto/bcrypt"
+	"miniflux.app/v2/internal/crypto"
 	"miniflux.app/v2/internal/model"
 )
 
@@ -28,7 +31,7 @@ func (s *Storage) HasDuplicateGoogleReaderUsername(userID int64, googleReaderUse
 	return result
 }
 
-// UserByFeverToken returns a user by using the Fever API token.
+// UserByFeverToken returns a user by matching the case-insensitive Fever API token digest.
 func (s *Storage) UserByFeverToken(token string) (*model.User, error) {
 	query := `
 		SELECT
@@ -38,11 +41,11 @@ func (s *Storage) UserByFeverToken(token string) (*model.User, error) {
 		LEFT JOIN
 			integrations ON integrations.user_id=users.id
 		WHERE
-			integrations.fever_enabled=1 AND lower(integrations.fever_token)=lower($1)
+			integrations.fever_enabled=1 AND integrations.fever_token_hash=$1
 	`
 
 	var user model.User
-	err := s.db.QueryRow(query, token).Scan(&user.ID, &user.Username, &user.IsAdmin, &user.Timezone)
+	err := s.db.QueryRow(query, crypto.HashToken(strings.ToLower(token))).Scan(&user.ID, &user.Username, &user.IsAdmin, &user.Timezone)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, nil
@@ -108,6 +111,11 @@ func (s *Storage) GoogleReaderUserGetIntegration(username string) (*model.Integr
 
 // Integration returns user integration settings.
 func (s *Storage) Integration(userID int64) (*model.Integration, error) {
+	return s.IntegrationContext(context.Background(), userID)
+}
+
+// IntegrationContext returns settings while observing cancellation.
+func (s *Storage) IntegrationContext(ctx context.Context, userID int64) (*model.Integration, error) {
 	query := `
 		SELECT
 			user_id,
@@ -120,7 +128,7 @@ func (s *Storage) Integration(userID int64) (*model.Integration, error) {
 			instapaper_password,
 			fever_enabled,
 			fever_username,
-			fever_token,
+			fever_token_hash,
 			googlereader_enabled,
 			googlereader_username,
 			googlereader_password,
@@ -238,7 +246,7 @@ func (s *Storage) Integration(userID int64) (*model.Integration, error) {
 			user_id=$1
 	`
 	var integration model.Integration
-	err := s.db.QueryRow(query, userID).Scan(
+	err := s.db.QueryRowContext(ctx, query, userID).Scan(
 		&integration.UserID,
 		&integration.PinboardEnabled,
 		&integration.PinboardToken,
@@ -249,7 +257,7 @@ func (s *Storage) Integration(userID int64) (*model.Integration, error) {
 		&integration.InstapaperPassword,
 		&integration.FeverEnabled,
 		&integration.FeverUsername,
-		&integration.FeverToken,
+		&integration.FeverTokenHash,
 		&integration.GoogleReaderEnabled,
 		&integration.GoogleReaderUsername,
 		&integration.GoogleReaderPassword,
@@ -387,7 +395,7 @@ func (s *Storage) UpdateIntegration(integration *model.Integration) error {
 			instapaper_password=$7,
 			fever_enabled=$8,
 			fever_username=$9,
-			fever_token=$10,
+			fever_token_hash=$10,
 			wallabag_enabled=$11,
 			wallabag_only_url=$12,
 			wallabag_url=$13,
@@ -513,7 +521,7 @@ func (s *Storage) UpdateIntegration(integration *model.Integration) error {
 		integration.InstapaperPassword,
 		integration.FeverEnabled,
 		integration.FeverUsername,
-		integration.FeverToken,
+		integration.FeverTokenHash,
 		integration.WallabagEnabled,
 		integration.WallabagOnlyURL,
 		integration.WallabagURL,

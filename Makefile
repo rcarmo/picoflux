@@ -25,17 +25,16 @@ export npm_config_cache := $(PROJECT_TMP_ROOT)/cache/npm
 export PYTHONPYCACHEPREFIX := $(PROJECT_TMP_ROOT)/cache/python
 export UV_CACHE_DIR := $(PROJECT_TMP_ROOT)/cache/uv
 export PLAYWRIGHT_BROWSERS_PATH := $(PROJECT_TMP_ROOT)/cache/playwright
-$(shell mkdir -p $(TMPDIR) $(GOCACHE) $(GOMODCACHE) $(GOBIN))
-INTEGRATION_RUN := $(PROJECT_TMP_ROOT)/runs/integration
-$(shell mkdir -p $(INTEGRATION_RUN))
+$(shell mkdir -p "$(TMPDIR)" "$(GOCACHE)" "$(GOMODCACHE)" "$(GOBIN)")
 
 APP             := picoflux
 DOCKER_IMAGE    := ghcr.io/rcarmo/picoflux
 VERSION         := $(shell git describe --tags --exact-match 2>/dev/null)
 LD_FLAGS        := "-s -w -X 'miniflux.app/v2/internal/version.Version=$(VERSION)'"
 PKG_LIST        := $(shell go list ./... | grep -v /vendor/)
-DB_URL          := $(INTEGRATION_RUN)/picoflux_test.db
 DOCKER_PLATFORM := amd64
+DOCKER_VERSION  := $(if $(strip $(VERSION)),$(VERSION),dev)
+SHA256SUM       := $(if $(shell command -v sha256sum 2>/dev/null),sha256sum,shasum -a 256)
 
 
 .PHONY: \
@@ -78,43 +77,43 @@ picoflux-no-pie:
 
 linux-amd64:
 	@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
-	@ sha256sum $(APP)-$@ > $(APP)-$@.sha256
+	@ $(SHA256SUM) $(APP)-$@ > $(APP)-$@.sha256
 
 linux-arm64:
 	@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
-	@ sha256sum $(APP)-$@ > $(APP)-$@.sha256
+	@ $(SHA256SUM) $(APP)-$@ > $(APP)-$@.sha256
 
 linux-armv7:
 	@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
-	@ sha256sum $(APP)-$@ > $(APP)-$@.sha256
+	@ $(SHA256SUM) $(APP)-$@ > $(APP)-$@.sha256
 
 linux-armv6:
 	@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
-	@ sha256sum $(APP)-$@ > $(APP)-$@.sha256
+	@ $(SHA256SUM) $(APP)-$@ > $(APP)-$@.sha256
 
 linux-armv5:
 	@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=5 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
-	@ sha256sum $(APP)-$@ > $(APP)-$@.sha256
+	@ $(SHA256SUM) $(APP)-$@ > $(APP)-$@.sha256
 
 linux-riscv64:
 	@ CGO_ENABLED=0 GOOS=linux GOARCH=riscv64 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
-	@ sha256sum $(APP)-$@ > $(APP)-$@.sha256
+	@ $(SHA256SUM) $(APP)-$@ > $(APP)-$@.sha256
 
 darwin-amd64:
-	@ GOOS=darwin GOARCH=amd64 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
-	@ sha256sum $(APP)-$@ > $(APP)-$@.sha256
+	@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
+	@ $(SHA256SUM) $(APP)-$@ > $(APP)-$@.sha256
 
 darwin-arm64:
-	@ GOOS=darwin GOARCH=arm64 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
-	@ sha256sum $(APP)-$@ > $(APP)-$@.sha256
+	@ CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
+	@ $(SHA256SUM) $(APP)-$@ > $(APP)-$@.sha256
 
 freebsd-amd64:
 	@ CGO_ENABLED=0 GOOS=freebsd GOARCH=amd64 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
-	@ sha256sum $(APP)-$@ > $(APP)-$@.sha256
+	@ $(SHA256SUM) $(APP)-$@ > $(APP)-$@.sha256
 
 openbsd-amd64:
 	@ GOOS=openbsd GOARCH=amd64 go build -ldflags=$(LD_FLAGS) -o $(APP)-$@
-	@ sha256sum $(APP)-$@ > $(APP)-$@.sha256
+	@ $(SHA256SUM) $(APP)-$@ > $(APP)-$@.sha256
 
 build: linux-amd64 linux-arm64 linux-armv7 linux-armv6 linux-armv5 linux-riscv64 darwin-amd64 darwin-arm64 freebsd-amd64 openbsd-amd64
 
@@ -143,41 +142,23 @@ lint:
 	golangci-lint run
 
 integration-test:
-	rm -f $(INTEGRATION_RUN)/picoflux_test.db $(INTEGRATION_RUN)/picoflux_test.db-wal $(INTEGRATION_RUN)/picoflux_test.db-shm
-
-	DATABASE_URL=$(DB_URL) \
-	ADMIN_USERNAME=admin \
-	ADMIN_PASSWORD=test123 \
-	CREATE_ADMIN=1 \
-	RUN_MIGRATIONS=1 \
-	LOG_LEVEL=debug \
-	FETCHER_ALLOW_PRIVATE_NETWORKS=1 \
-	INTEGRATION_ALLOW_PRIVATE_NETWORKS=1 \
-	go run main.go >$(INTEGRATION_RUN)/picoflux.log 2>&1 & echo "$$!" > "$(INTEGRATION_RUN)/picoflux.pid"
-
-	while ! nc -z localhost 8080; do sleep 1; done
-
-	TEST_MINIFLUX_BASE_URL=http://127.0.0.1:8080 \
-	TEST_MINIFLUX_ADMIN_USERNAME=admin \
-	TEST_MINIFLUX_ADMIN_PASSWORD=test123 \
-	TEST_PACKAGES=./internal/api scripts/test-profile.sh -v
+	@ scripts/integration-test.sh
 
 clean-integration-test:
-	@ kill -9 `cat $(INTEGRATION_RUN)/picoflux.pid`
-	@ rm -f $(INTEGRATION_RUN)/picoflux.pid $(INTEGRATION_RUN)/picoflux.log
-	@ rm -f $(INTEGRATION_RUN)/picoflux_test.db $(INTEGRATION_RUN)/picoflux_test.db-wal $(INTEGRATION_RUN)/picoflux_test.db-shm
+	@ scripts/integration-test.sh --cleanup
 
 docker-image:
-	docker build --pull -t $(DOCKER_IMAGE):$(VERSION) -f packaging/docker/alpine/Dockerfile .
+	docker build --pull --build-arg VERSION=$(DOCKER_VERSION) -t $(DOCKER_IMAGE):$(DOCKER_VERSION) -f packaging/docker/alpine/Dockerfile .
 
 docker-image-distroless:
-	docker build -t $(DOCKER_IMAGE):$(VERSION) -f packaging/docker/distroless/Dockerfile .
+	docker build --build-arg VERSION=$(DOCKER_VERSION) -t $(DOCKER_IMAGE):$(DOCKER_VERSION) -f packaging/docker/distroless/Dockerfile .
 
 docker-images:
 	docker buildx build \
 		--platform linux/amd64,linux/arm64,linux/arm/v7,linux/arm/v6,linux/riscv64 \
+		--build-arg VERSION=$(DOCKER_VERSION) \
 		--file packaging/docker/alpine/Dockerfile \
-		--tag $(DOCKER_IMAGE):$(VERSION) \
+		--tag $(DOCKER_IMAGE):$(DOCKER_VERSION) \
 		--push .
 
 rpm: clean

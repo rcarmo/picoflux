@@ -558,6 +558,9 @@ func (e *EntryQueryBuilder) fetchEntries(withCount bool) (model.Entries, int, er
 		entryMap[entry.ID] = entry
 		entryIDs = append(entryIDs, entry.ID)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("store: unable to iterate entries: %v", err)
+	}
 
 	if e.fetchEnclosures && len(entryIDs) > 0 {
 		enclosures, err := e.store.EnclosuresByEntryIDs(entryIDs)
@@ -605,6 +608,9 @@ func (e *EntryQueryBuilder) GetEntryIDs() ([]int64, error) {
 			return nil, fmt.Errorf("store: unable to fetch entry row: %v", err)
 		}
 		entryIDs = append(entryIDs, entryID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: unable to iterate entry IDs: %v", err)
 	}
 
 	return entryIDs, nil

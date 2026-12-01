@@ -23,6 +23,42 @@ func openMigrationTestDB(t *testing.T) *sql.DB {
 	return db
 }
 
+func TestRejectsNewerSchemaVersion(t *testing.T) {
+	db := openMigrationTestDB(t)
+	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion+1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err == nil {
+		t.Fatal("Migrate accepted a newer schema")
+	}
+	if err := IsSchemaUpToDate(db); err == nil {
+		t.Fatal("IsSchemaUpToDate accepted a newer schema")
+	}
+	assertSchemaVersion(t, db, schemaVersion+1)
+}
+
+func TestCategoryUniquenessMigrationPreservesCollisions(t *testing.T) {
+	db := openMigrationTestDB(t)
+	applyTestMigrations(t, db, 7)
+	if _, err := db.Exec(`
+		INSERT INTO users (username) VALUES ('reader');
+		INSERT INTO categories (user_id, title) VALUES (1, 'News'), (1, 'news');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err == nil {
+		t.Fatal("expected category collision to stop the migration")
+	}
+	assertSchemaVersion(t, db, 7)
+	var count int
+	if err := db.QueryRow(`SELECT count(*) FROM categories WHERE user_id=1`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 {
+		t.Fatalf("migration changed colliding data: rows=%d", count)
+	}
+}
+
 func TestMigrateFreshDatabaseIncludesLanguageColumns(t *testing.T) {
 	db := openMigrationTestDB(t)
 	if err := Migrate(db); err != nil {
@@ -32,6 +68,7 @@ func TestMigrateFreshDatabaseIncludesLanguageColumns(t *testing.T) {
 	assertSchemaVersion(t, db, schemaVersion)
 	assertColumn(t, db, "feeds", "language", "TEXT", true, "''")
 	assertColumn(t, db, "entries", "language", "TEXT", true, "''")
+	assertColumn(t, db, "feeds", "refresh_claim_token", "TEXT", true, "''")
 }
 
 func TestMigrateV3DatabaseAddsLanguageColumnsAndPreservesRows(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 	"miniflux.app/v2/internal/http/request"
 	"miniflux.app/v2/internal/http/response"
 	"miniflux.app/v2/internal/integration"
+	"miniflux.app/v2/internal/locale"
 	"miniflux.app/v2/internal/mediaproxy"
 	"miniflux.app/v2/internal/model"
 	"miniflux.app/v2/internal/proxyrotator"
@@ -410,9 +411,11 @@ func getOrCreateCategory(streamCategory Stream, store *storage.Storage, userID i
 	case store.CategoryTitleExists(userID, streamCategory.ID):
 		return store.CategoryByTitle(userID, streamCategory.ID)
 	default:
-		return store.CreateCategory(userID, &model.CategoryCreationRequest{
-			Title: streamCategory.ID,
-		})
+		category, err := store.CreateCategory(userID, &model.CategoryCreationRequest{Title: streamCategory.ID})
+		if errors.Is(err, storage.ErrCategoryAlreadyExists) {
+			return store.CategoryByTitle(userID, streamCategory.ID)
+		}
+		return category, err
 	}
 }
 
@@ -634,13 +637,13 @@ func (h *greaderHandler) streamItemContentsHandler(w http.ResponseWriter, r *htt
 
 	err := r.ParseForm()
 	if err != nil {
-		response.JSONServerError(w, r, err)
+		response.JSONBadRequest(w, r, err)
 		return
 	}
 
 	requestModifiers, err := parseStreamFilterFromRequest(r)
 	if err != nil {
-		response.JSONServerError(w, r, err)
+		response.JSONBadRequest(w, r, err)
 		return
 	}
 
@@ -848,6 +851,10 @@ func (h *greaderHandler) renameTagHandler(w http.ResponseWriter, r *http.Request
 	categoryModificationRequest.Patch(category)
 
 	if err := h.store.UpdateCategory(category); err != nil {
+		if errors.Is(err, storage.ErrCategoryAlreadyExists) {
+			response.JSONBadRequest(w, r, locale.NewLocalizedError("error.category_already_exists").Error())
+			return
+		}
 		response.JSONServerError(w, r, err)
 		return
 	}
@@ -981,7 +988,7 @@ func (h *greaderHandler) streamItemIDsHandler(w http.ResponseWriter, r *http.Req
 
 	rm, err := parseStreamFilterFromRequest(r)
 	if err != nil {
-		response.JSONServerError(w, r, err)
+		response.JSONBadRequest(w, r, err)
 		return
 	}
 
@@ -993,7 +1000,7 @@ func (h *greaderHandler) streamItemIDsHandler(w http.ResponseWriter, r *http.Req
 	)
 
 	if len(rm.Streams) != 1 {
-		response.JSONServerError(w, r, errors.New("googlereader: only one stream type expected"))
+		response.JSONBadRequest(w, r, errors.New("googlereader: only one stream type expected"))
 		return
 	}
 	switch rm.Streams[0].Type {
@@ -1012,7 +1019,7 @@ func (h *greaderHandler) streamItemIDsHandler(w http.ResponseWriter, r *http.Req
 			slog.String("user_agent", r.UserAgent()),
 			slog.Any("stream_type", rm.Streams[0].Type),
 		)
-		response.JSONServerError(w, r, fmt.Errorf("googlereader: unknown stream type %s", rm.Streams[0].Type))
+		response.JSONBadRequest(w, r, fmt.Errorf("googlereader: unknown stream type %s", rm.Streams[0].Type))
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"strings"
 
 	"miniflux.app/v2/internal/reader/encoding"
 )
@@ -19,9 +20,27 @@ func parse(data io.Reader) ([]subcription, error) {
 	decoder.Strict = false
 	decoder.CharsetReader = encoding.CharsetReader
 
-	err := decoder.Decode(opmlDocument)
-	if err != nil {
+	if err := decoder.Decode(opmlDocument); err != nil {
 		return nil, fmt.Errorf("opml: unable to parse document: %w", err)
+	}
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("opml: invalid trailing document data: %w", err)
+		}
+		switch value := token.(type) {
+		case xml.CharData:
+			if strings.TrimSpace(string(value)) != "" {
+				return nil, fmt.Errorf("opml: invalid trailing document data")
+			}
+		case xml.Comment, xml.ProcInst:
+			// XML permits comments and processing instructions after the document.
+		default:
+			return nil, fmt.Errorf("opml: invalid trailing document data")
+		}
 	}
 
 	return getSubscriptionsFromOutlines(opmlDocument.Outlines, ""), nil

@@ -42,17 +42,18 @@ func (f *subscriptionFinder) FeedResponseInfo() *model.FeedCreationRequestFromSu
 }
 
 func (f *subscriptionFinder) FindSubscriptions(websiteURL, rssBridgeURL string, rssBridgeToken string) (Subscriptions, *locale.LocalizedErrorWrapper) {
+	f.requestBuilder.WithDefaultCredentialOrigin(websiteURL)
 	responseHandler := fetcher.NewResponseHandler(f.requestBuilder.ExecuteRequest(websiteURL))
 	defer responseHandler.Close()
 
 	if localizedError := responseHandler.LocalizedError(); localizedError != nil {
-		slog.Warn("Unable to find subscriptions", slog.String("website_url", websiteURL), slog.Any("error", localizedError.Error()))
+		slog.Warn("Unable to find subscriptions", slog.String("website_url", urllib.RedactedURL(websiteURL)), slog.Any("error", localizedError.Error()))
 		return nil, localizedError
 	}
 
 	responseBody, localizedError := responseHandler.ReadBody(config.Opts.HTTPClientMaxBodySize())
 	if localizedError != nil {
-		slog.Warn("Unable to find subscriptions", slog.String("website_url", websiteURL), slog.Any("error", localizedError.Error()))
+		slog.Warn("Unable to find subscriptions", slog.String("website_url", urllib.RedactedURL(websiteURL)), slog.Any("error", localizedError.Error()))
 		return nil, localizedError
 	}
 
@@ -76,57 +77,57 @@ func (f *subscriptionFinder) FindSubscriptions(websiteURL, rssBridgeURL string, 
 	baseURL := getBaseURL(websiteURL, doc)
 
 	// Step 2) Find the canonical URL of the website.
-	slog.Debug("Try to find the canonical URL of the website", slog.String("website_url", websiteURL))
+	slog.Debug("Try to find the canonical URL of the website", slog.String("website_url", urllib.RedactedURL(websiteURL)))
 	websiteURL = f.findCanonicalURL(websiteURL, baseURL, doc)
 
 	// Step 3) Check if the website URL is a YouTube channel.
-	slog.Debug("Try to detect feeds for a YouTube page", slog.String("website_url", websiteURL))
+	slog.Debug("Try to detect feeds for a YouTube page", slog.String("website_url", urllib.RedactedURL(websiteURL)))
 	if subscriptions, localizedError := f.findSubscriptionsFromYouTube(websiteURL); localizedError != nil {
 		return nil, localizedError
 	} else if len(subscriptions) > 0 {
-		slog.Debug("Subscriptions found from YouTube page", slog.String("website_url", websiteURL), slog.Any("subscriptions", subscriptions))
+		slog.Debug("Subscriptions found from YouTube page", slog.String("website_url", urllib.RedactedURL(websiteURL)), slog.Int("nb_subscriptions", len(subscriptions)))
 		return subscriptions, nil
 	}
 
 	// Step 4) Check if the website URL is a GitHub page.
-	slog.Debug("Try to detect feeds for a GitHub page", slog.String("website_url", websiteURL))
+	slog.Debug("Try to detect feeds for a GitHub page", slog.String("website_url", urllib.RedactedURL(websiteURL)))
 	if subscriptions, localizedError := f.findSubscriptionsFromGitHub(websiteURL); localizedError != nil {
 		return nil, localizedError
 	} else if len(subscriptions) > 0 {
-		slog.Debug("Subscriptions found from GitHub page", slog.String("website_url", websiteURL), slog.Any("subscriptions", subscriptions))
+		slog.Debug("Subscriptions found from GitHub page", slog.String("website_url", urllib.RedactedURL(websiteURL)), slog.Int("nb_subscriptions", len(subscriptions)))
 		return subscriptions, nil
 	}
 
 	// Step 5) Parse web page to find feeds from HTML meta tags.
 	slog.Debug("Try to detect feeds from HTML meta tags",
-		slog.String("website_url", websiteURL),
+		slog.String("website_url", urllib.RedactedURL(websiteURL)),
 		slog.String("content_type", responseHandler.ContentType()),
 	)
 
 	if subscriptions, localizedError := f.findSubscriptionsFromWebPage(baseURL, doc); localizedError != nil {
 		return nil, localizedError
 	} else if len(subscriptions) > 0 {
-		slog.Debug("Subscriptions found from web page", slog.String("website_url", websiteURL), slog.Any("subscriptions", subscriptions))
+		slog.Debug("Subscriptions found from web page", slog.String("website_url", urllib.RedactedURL(websiteURL)), slog.Int("nb_subscriptions", len(subscriptions)))
 		return subscriptions, nil
 	}
 
 	// Step 6) Check if the website URL can use RSS-Bridge.
 	if rssBridgeURL != "" {
-		slog.Debug("Try to detect feeds with RSS-Bridge", slog.String("website_url", websiteURL))
+		slog.Debug("Try to detect feeds with RSS-Bridge", slog.String("website_url", urllib.RedactedURL(websiteURL)))
 		if subscriptions, localizedError := f.findSubscriptionsFromRSSBridge(websiteURL, rssBridgeURL, rssBridgeToken); localizedError != nil {
 			return nil, localizedError
 		} else if len(subscriptions) > 0 {
-			slog.Debug("Subscriptions found from RSS-Bridge", slog.String("website_url", websiteURL), slog.Int("nb_subscriptions", len(subscriptions)))
+			slog.Debug("Subscriptions found from RSS-Bridge", slog.String("website_url", urllib.RedactedURL(websiteURL)), slog.Int("nb_subscriptions", len(subscriptions)))
 			return subscriptions, nil
 		}
 	}
 
 	// Step 7) Check if the website has a known feed URL.
-	slog.Debug("Try to detect feeds from well-known URLs", slog.String("website_url", websiteURL))
+	slog.Debug("Try to detect feeds from well-known URLs", slog.String("website_url", urllib.RedactedURL(websiteURL)))
 	if subscriptions, localizedError := f.findSubscriptionsFromWellKnownURLs(websiteURL); localizedError != nil {
 		return nil, localizedError
 	} else if len(subscriptions) > 0 {
-		slog.Debug("Subscriptions found with well-known URLs", slog.String("website_url", websiteURL), slog.Any("subscriptions", subscriptions))
+		slog.Debug("Subscriptions found with well-known URLs", slog.String("website_url", urllib.RedactedURL(websiteURL)), slog.Int("nb_subscriptions", len(subscriptions)))
 		return subscriptions, nil
 	}
 
@@ -240,13 +241,13 @@ func (f *subscriptionFinder) findSubscriptionsFromWellKnownURLs(websiteURL strin
 
 			// Do not add redirections to the possible list of subscriptions to avoid confusion.
 			if responseHandler.IsRedirect() {
-				slog.Debug("Ignore URL redirection during feed discovery", slog.String("fullURL", fullURL))
+				slog.Debug("Ignore URL redirection during feed discovery", slog.String("fullURL", urllib.RedactedURL(fullURL)))
 				continue
 			}
 
 			if localizedError != nil {
 				slog.Debug("Ignore invalid feed URL during feed discovery",
-					slog.String("fullURL", fullURL),
+					slog.String("fullURL", urllib.RedactedURL(fullURL)),
 					slog.Any("error", localizedError.Error()),
 				)
 				continue
@@ -265,8 +266,8 @@ func (f *subscriptionFinder) findSubscriptionsFromWellKnownURLs(websiteURL strin
 
 func (f *subscriptionFinder) findSubscriptionsFromRSSBridge(websiteURL, rssBridgeURL string, rssBridgeToken string) (Subscriptions, *locale.LocalizedErrorWrapper) {
 	slog.Debug("Trying to detect feeds using RSS-Bridge",
-		slog.String("website_url", websiteURL),
-		slog.String("rssbridge_url", rssBridgeURL),
+		slog.String("website_url", urllib.RedactedURL(websiteURL)),
+		slog.String("rssbridge_url", urllib.RedactedURL(rssBridgeURL)),
 	)
 
 	bridges, err := rssbridge.DetectBridges(rssBridgeURL, rssBridgeToken, websiteURL)
@@ -275,8 +276,8 @@ func (f *subscriptionFinder) findSubscriptionsFromRSSBridge(websiteURL, rssBridg
 	}
 
 	slog.Debug("RSS-Bridge results",
-		slog.String("website_url", websiteURL),
-		slog.String("rssbridge_url", rssBridgeURL),
+		slog.String("website_url", urllib.RedactedURL(websiteURL)),
+		slog.String("rssbridge_url", urllib.RedactedURL(rssBridgeURL)),
 		slog.Int("nb_bridges", len(bridges)),
 	)
 
@@ -312,7 +313,7 @@ func (f *subscriptionFinder) findSubscriptionsFromYouTube(websiteURL string) (Su
 	}
 
 	if !strings.HasSuffix(decodedURL.Host, "youtube.com") {
-		slog.Debug("YouTube feed discovery skipped: not a YouTube domain", slog.String("website_url", websiteURL))
+		slog.Debug("YouTube feed discovery skipped: not a YouTube domain", slog.String("website_url", urllib.RedactedURL(websiteURL)))
 		return nil, nil
 	}
 
@@ -351,7 +352,7 @@ func (f *subscriptionFinder) findSubscriptionsFromGitHub(websiteURL string) (Sub
 	}
 
 	if decodedURL.Host != "github.com" && decodedURL.Host != "www.github.com" {
-		slog.Debug("GitHub feed discovery skipped: not a GitHub domain", slog.String("website_url", websiteURL))
+		slog.Debug("GitHub feed discovery skipped: not a GitHub domain", slog.String("website_url", urllib.RedactedURL(websiteURL)))
 		return nil, nil
 	}
 

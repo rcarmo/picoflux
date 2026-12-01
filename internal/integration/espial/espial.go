@@ -4,9 +4,9 @@
 package espial // import "miniflux.app/v2/internal/integration/espial"
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"miniflux.app/v2/internal/http/client"
@@ -48,10 +48,12 @@ func (c *Client) CreateLink(entryURL, entryTitle, espialTags string) error {
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusCreated {
-		responseBody := new(bytes.Buffer)
-		responseBody.ReadFrom(response.Body)
+		responseBody, readErr := io.ReadAll(response.Body)
+		if readErr != nil {
+			return fmt.Errorf("espial: unable to read error response: %w", readErr)
+		}
 
-		return fmt.Errorf("espial: unable to create link: url=%s status=%d body=%s", urllib.RedactedURL(apiEndpoint), response.StatusCode, responseBody.String())
+		return fmt.Errorf("espial: unable to create link: url=%s status=%d body=%s", urllib.RedactedURL(apiEndpoint), response.StatusCode, client.SafeResponseDiagnostic(responseBody))
 	}
 
 	return nil

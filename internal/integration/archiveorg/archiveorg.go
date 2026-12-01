@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"miniflux.app/v2/internal/http/client"
+	"miniflux.app/v2/internal/urllib"
 	"miniflux.app/v2/internal/version"
 )
 
@@ -36,12 +37,12 @@ func (c *Client) SendURL(entryURL string) error {
 	httpClient := client.NewClientWithOptions(client.Options{Timeout: defaultClientTimeout})
 	response, err := httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("archiveorg: unable to send request: %v", err)
+		return fmt.Errorf("archiveorg: unable to send request: %v", urllib.RedactSecretURLInError(err))
 	}
 	defer response.Body.Close()
 
 	if response.StatusCode >= 400 {
-		return fmt.Errorf("archiveorg: unexpected status code: url=%s status=%d", requestURL, response.StatusCode)
+		return fmt.Errorf("archiveorg: unexpected status code: url=%s status=%d", urllib.RootURL(requestURL), response.StatusCode)
 	}
 
 	return nil

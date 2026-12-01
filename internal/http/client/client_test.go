@@ -5,6 +5,7 @@ package client
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -58,7 +59,11 @@ func TestBlockPrivateNetworksAllowsPublicIPs(t *testing.T) {
 		t.Fatal("Expected non-nil client")
 	}
 
-	transport, ok := client.Transport.(*http.Transport)
+	limited, ok := client.Transport.(*responseLimitRoundTripper)
+	if !ok {
+		t.Fatal("Expected response-limiting transport")
+	}
+	transport, ok := limited.base.(*http.Transport)
 	if !ok {
 		t.Fatal("Expected custom http.Transport when blockPrivateNetworks is true")
 	}
@@ -67,10 +72,10 @@ func TestBlockPrivateNetworksAllowsPublicIPs(t *testing.T) {
 	}
 }
 
-func TestNoCustomTransportWhenNotBlocking(t *testing.T) {
+func TestResponseLimitTransportWhenNotBlocking(t *testing.T) {
 	client := NewClientWithOptions(Options{Timeout: 5 * time.Second})
-	if client.Transport != nil {
-		t.Fatal("Expected nil transport when blockPrivateNetworks is false")
+	if _, ok := client.Transport.(*responseLimitRoundTripper); !ok {
+		t.Fatal("Expected response-limiting transport when blockPrivateNetworks is false")
 	}
 }
 
@@ -220,6 +225,140 @@ func TestRequestBuilderWithSecretEndpointRedactsErrors(t *testing.T) {
 				t.Fatalf("expected the error to contain %q, got %q", tt.wantErrContains, err)
 			}
 		})
+	}
+}
+
+func TestResponseBodyLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, strings.Repeat("x", maxIntegrationResponseBodySize+1))
+	}))
+	defer server.Close()
+
+	response, err := NewClientWithOptions(Options{Timeout: 5 * time.Second}).Get(server.URL)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer response.Body.Close()
+
+	_, err = io.ReadAll(response.Body)
+	var limitError *http.MaxBytesError
+	if !errors.As(err, &limitError) {
+		t.Fatalf("expected MaxBytesError, got %v", err)
+	}
+	if limitError.Limit != maxIntegrationResponseBodySize {
+		t.Fatalf("unexpected response body limit: %d", limitError.Limit)
+	}
+}
+
+func TestDeclaredResponseBodyLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprint(maxIntegrationResponseBodySize+1))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	_, err := NewClientWithOptions(Options{Timeout: 5 * time.Second}).Get(server.URL)
+	var limitError *http.MaxBytesError
+	if !errors.As(err, &limitError) {
+		t.Fatalf("expected declared response body limit error, got %v", err)
+	}
+}
+
+func TestCrossOriginRedirectDropsCredentialHeaders(t *testing.T) {
+	targetHeaders := make(chan http.Header, 1)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHeaders <- r.Header.Clone()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	request, err := http.NewRequest(http.MethodGet, redirector.URL, nil)
+	if err != nil {
+		t.Fatalf("unable to create request: %v", err)
+	}
+	request.Header.Set("Authorization", "Bearer secret")
+	request.Header.Set("X-Api-Key", "secret")
+	request.Header.Set("Referer", redirector.URL+"?token=secret")
+	request.Header.Set("X-Request-Mode", "safe")
+
+	response, err := NewClientWithOptions(Options{Timeout: 5 * time.Second}).Do(request)
+	if err != nil {
+		t.Fatalf("redirect request failed: %v", err)
+	}
+	response.Body.Close()
+
+	headers := <-targetHeaders
+	if headers.Get("Authorization") != "" || headers.Get("X-Api-Key") != "" {
+		t.Fatalf("credential headers reached another origin: %v", headers)
+	}
+	if headers.Get("Referer") != "" {
+		t.Fatalf("secret-bearing Referer reached another origin: %q", headers.Get("Referer"))
+	}
+	if headers.Get("X-Request-Mode") != "safe" {
+		t.Fatal("non-sensitive header was not retained")
+	}
+}
+
+func TestCrossOriginRedirectDoesNotReplayBody(t *testing.T) {
+	targetRequests := make(chan struct{}, 1)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetRequests <- struct{}{}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	defer redirector.Close()
+
+	request, err := http.NewRequest(http.MethodPost, redirector.URL, strings.NewReader("secret body"))
+	if err != nil {
+		t.Fatalf("unable to create request: %v", err)
+	}
+	_, err = NewClientWithOptions(Options{Timeout: 5 * time.Second}).Do(request)
+	if !errors.Is(err, ErrInsecureRedirect) {
+		t.Fatalf("expected cross-origin body replay to be rejected, got %v", err)
+	}
+	select {
+	case <-targetRequests:
+		t.Fatal("cross-origin target received redirected body")
+	default:
+	}
+}
+
+func TestCredentialSafeRedirectRejectsHTTPSDowngrade(t *testing.T) {
+	previous, err := http.NewRequest(http.MethodPost, "https://example.org/api", strings.NewReader("secret"))
+	if err != nil {
+		t.Fatalf("unable to create source request: %v", err)
+	}
+	previous.Header.Set("Authorization", "Bearer secret")
+	redirected, err := http.NewRequest(http.MethodPost, "http://example.org/api", strings.NewReader("secret"))
+	if err != nil {
+		t.Fatalf("unable to create redirect request: %v", err)
+	}
+
+	if err := credentialSafeRedirect(redirected, []*http.Request{previous}); !errors.Is(err, ErrInsecureRedirect) {
+		t.Fatalf("expected HTTPS downgrade rejection, got %v", err)
+	}
+}
+
+func TestSafeResponseDiagnostic(t *testing.T) {
+	body := []byte("bad\x00\nresponse token=secret-token Authorization: Bearer bearer-secret " + strings.Repeat("x", 600))
+	diagnostic := SafeResponseDiagnostic(body)
+	if strings.ContainsAny(diagnostic, "\x00\n") {
+		t.Fatalf("diagnostic contains control characters: %q", diagnostic)
+	}
+	if len(diagnostic) > 512 {
+		t.Fatalf("diagnostic is not bounded: %d", len(diagnostic))
+	}
+	if strings.Contains(diagnostic, "secret-token") || strings.Contains(diagnostic, "bearer-secret") {
+		t.Fatalf("diagnostic retained a secret: %q", diagnostic)
 	}
 }
 

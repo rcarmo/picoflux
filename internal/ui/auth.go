@@ -36,20 +36,35 @@ func authenticateWebSession(w http.ResponseWriter, r *http.Request, store *stora
 // security attributes used by miniflux (HttpOnly, SameSite=Lax, Secure
 // when HTTPS).
 func setSessionCookie(w http.ResponseWriter, session *model.WebSession, secret string) {
-	path := config.Opts.BasePath()
-	if path == "" {
-		path = "/"
-	}
-
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    session.ID + "." + secret,
-		Path:     path,
+		Path:     sessionCookiePath(),
 		Secure:   config.Opts.HTTPS(),
 		HttpOnly: true,
 		Expires:  time.Now().Add(config.Opts.CleanupRemoveSessionsInterval()),
 		SameSite: http.SameSiteLaxMode,
 	})
+}
+
+func expireSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     sessionCookiePath(),
+		Secure:   config.Opts.HTTPS(),
+		HttpOnly: true,
+		Expires:  time.Unix(1, 0),
+		MaxAge:   -1,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func sessionCookiePath() string {
+	if path := config.Opts.BasePath(); path != "" {
+		return path
+	}
+	return "/"
 }
 
 func getOAuth2Manager(ctx context.Context) *oauth2.Manager {

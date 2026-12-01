@@ -4,6 +4,7 @@
 package ui // import "miniflux.app/v2/internal/ui"
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -27,6 +28,14 @@ func (h *handler) uploadOPML(w http.ResponseWriter, r *http.Request) {
 
 	file, fileHeader, err := r.FormFile("file")
 	if err != nil {
+		if r.MultipartForm != nil {
+			r.MultipartForm.RemoveAll()
+		}
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
+			return
+		}
 		slog.Error("OPML file upload error",
 			slog.Int64("user_id", user.ID),
 			slog.Any("error", err),
@@ -36,6 +45,7 @@ func (h *handler) uploadOPML(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	defer r.MultipartForm.RemoveAll()
 
 	slog.Info("OPML file uploaded",
 		slog.Int64("user_id", user.ID),

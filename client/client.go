@@ -332,8 +332,7 @@ func (c *Client) MarkAllAsRead(userID int64) error {
 
 // MarkAllAsReadContext marks all unread entries as read for a given user.
 func (c *Client) MarkAllAsReadContext(ctx context.Context, userID int64) error {
-	_, err := c.request.Put(ctx, fmt.Sprintf("/v1/users/%d/mark-all-as-read", userID), nil)
-	return err
+	return discardResponse(c.request.Put(ctx, fmt.Sprintf("/v1/users/%d/mark-all-as-read", userID), nil))
 }
 
 // IntegrationsStatus fetches the integrations status for the signed-in user.
@@ -535,8 +534,7 @@ func (c *Client) MarkCategoryAsRead(categoryID int64) error {
 
 // MarkCategoryAsReadContext marks all unread entries in a category as read.
 func (c *Client) MarkCategoryAsReadContext(ctx context.Context, categoryID int64) error {
-	_, err := c.request.Put(ctx, fmt.Sprintf("/v1/categories/%d/mark-all-as-read", categoryID), nil)
-	return err
+	return discardResponse(c.request.Put(ctx, fmt.Sprintf("/v1/categories/%d/mark-all-as-read", categoryID), nil))
 }
 
 // CategoryFeeds returns all feeds for a category.
@@ -583,8 +581,7 @@ func (c *Client) RefreshCategory(categoryID int64) error {
 
 // RefreshCategoryContext refreshes a category.
 func (c *Client) RefreshCategoryContext(ctx context.Context, categoryID int64) error {
-	_, err := c.request.Put(ctx, fmt.Sprintf("/v1/categories/%d/refresh", categoryID), nil)
-	return err
+	return discardResponse(c.request.Put(ctx, fmt.Sprintf("/v1/categories/%d/refresh", categoryID), nil))
 }
 
 // Feeds gets all feeds.
@@ -642,8 +639,7 @@ func (c *Client) Import(f io.ReadCloser) error {
 
 // ImportContext imports an OPML file.
 func (c *Client) ImportContext(ctx context.Context, f io.ReadCloser) error {
-	_, err := c.request.PostFile(ctx, "/v1/import", f)
-	return err
+	return discardResponse(c.request.PostFile(ctx, "/v1/import", f))
 }
 
 // Feed gets a feed.
@@ -754,8 +750,7 @@ func (c *Client) MarkFeedAsRead(feedID int64) error {
 
 // MarkFeedAsReadContext marks all unread entries of the feed as read.
 func (c *Client) MarkFeedAsReadContext(ctx context.Context, feedID int64) error {
-	_, err := c.request.Put(ctx, fmt.Sprintf("/v1/feeds/%d/mark-all-as-read", feedID), nil)
-	return err
+	return discardResponse(c.request.Put(ctx, fmt.Sprintf("/v1/feeds/%d/mark-all-as-read", feedID), nil))
 }
 
 // RefreshAllFeeds refreshes all feeds.
@@ -767,8 +762,7 @@ func (c *Client) RefreshAllFeeds() error {
 
 // RefreshAllFeedsContext refreshes all feeds.
 func (c *Client) RefreshAllFeedsContext(ctx context.Context) error {
-	_, err := c.request.Put(ctx, "/v1/feeds/refresh", nil)
-	return err
+	return discardResponse(c.request.Put(ctx, "/v1/feeds/refresh", nil))
 }
 
 // RefreshFeed refreshes a feed.
@@ -780,8 +774,7 @@ func (c *Client) RefreshFeed(feedID int64) error {
 
 // RefreshFeedContext refreshes a feed.
 func (c *Client) RefreshFeedContext(ctx context.Context, feedID int64) error {
-	_, err := c.request.Put(ctx, fmt.Sprintf("/v1/feeds/%d/refresh", feedID), nil)
-	return err
+	return discardResponse(c.request.Put(ctx, fmt.Sprintf("/v1/feeds/%d/refresh", feedID), nil))
 }
 
 // ForceRefreshFeed refreshes a feed, bypassing the HTTP cache and reprocessing existing entries.
@@ -793,8 +786,7 @@ func (c *Client) ForceRefreshFeed(feedID int64) error {
 
 // ForceRefreshFeedContext refreshes a feed, bypassing the HTTP cache and reprocessing existing entries.
 func (c *Client) ForceRefreshFeedContext(ctx context.Context, feedID int64) error {
-	_, err := c.request.Put(ctx, fmt.Sprintf("/v1/feeds/%d/refresh?force=true", feedID), nil)
-	return err
+	return discardResponse(c.request.Put(ctx, fmt.Sprintf("/v1/feeds/%d/refresh?force=true", feedID), nil))
 }
 
 // DeleteFeed removes a feed.
@@ -1039,8 +1031,7 @@ func (c *Client) UpdateEntriesContext(ctx context.Context, entryIDs []int64, sta
 		Status   string  `json:"status"`
 	}
 
-	_, err := c.request.Put(ctx, "/v1/entries", &payload{EntryIDs: entryIDs, Status: status})
-	return err
+	return discardResponse(c.request.Put(ctx, "/v1/entries", &payload{EntryIDs: entryIDs, Status: status}))
 }
 
 // UpdateEntriesStarred updates the starred state of a list of entries.
@@ -1057,8 +1048,7 @@ func (c *Client) UpdateEntriesStarredContext(ctx context.Context, entryIDs []int
 		Starred  *bool   `json:"starred"`
 	}
 
-	_, err := c.request.Put(ctx, "/v1/entries", &payload{EntryIDs: entryIDs, Starred: &starred})
-	return err
+	return discardResponse(c.request.Put(ctx, "/v1/entries", &payload{EntryIDs: entryIDs, Starred: &starred}))
 }
 
 // UpdateEntry updates an entry.
@@ -1093,8 +1083,7 @@ func (c *Client) ToggleStarred(entryID int64) error {
 
 // ToggleStarredContext toggles entry starred value.
 func (c *Client) ToggleStarredContext(ctx context.Context, entryID int64) error {
-	_, err := c.request.Put(ctx, fmt.Sprintf("/v1/entries/%d/star", entryID), nil)
-	return err
+	return discardResponse(c.request.Put(ctx, fmt.Sprintf("/v1/entries/%d/star", entryID), nil))
 }
 
 // SaveEntry sends an entry to a third-party service.
@@ -1106,8 +1095,7 @@ func (c *Client) SaveEntry(entryID int64) error {
 
 // SaveEntryContext sends an entry to a third-party service.
 func (c *Client) SaveEntryContext(ctx context.Context, entryID int64) error {
-	_, err := c.request.Post(ctx, fmt.Sprintf("/v1/entries/%d/save", entryID), nil)
-	return err
+	return discardResponse(c.request.Post(ctx, fmt.Sprintf("/v1/entries/%d/save", entryID), nil))
 }
 
 // FetchEntryOriginalContent fetches the original content of an entry using the scraper.
@@ -1168,8 +1156,7 @@ func (c *Client) FlushHistory() error {
 
 // FlushHistoryContext deletes all entries with the status "read".
 func (c *Client) FlushHistoryContext(ctx context.Context) error {
-	_, err := c.request.Put(ctx, "/v1/flush-history", nil)
-	return err
+	return discardResponse(c.request.Put(ctx, "/v1/flush-history", nil))
 }
 
 // Icon fetches a feed icon.
@@ -1227,8 +1214,7 @@ func (c *Client) UpdateEnclosure(enclosureID int64, enclosureUpdate *EnclosureUp
 
 // UpdateEnclosureContext updates an enclosure.
 func (c *Client) UpdateEnclosureContext(ctx context.Context, enclosureID int64, enclosureUpdate *EnclosureUpdateRequest) error {
-	_, err := c.request.Put(ctx, fmt.Sprintf("/v1/enclosures/%d", enclosureID), enclosureUpdate)
-	return err
+	return discardResponse(c.request.Put(ctx, fmt.Sprintf("/v1/enclosures/%d", enclosureID), enclosureUpdate))
 }
 
 func buildFilterQueryString(path string, filter *Filter) string {

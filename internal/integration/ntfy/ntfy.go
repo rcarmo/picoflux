@@ -74,7 +74,7 @@ func (c *Client) SendMessages(feed *model.Feed, entries model.Entries) error {
 			slog.String("topic", c.ntfyTopic),
 			slog.Int("priority", ntfyMessage.Priority),
 			slog.String("message", ntfyMessage.Message),
-			slog.String("entry_url", ntfyMessage.Click),
+			slog.String("entry_url", urllib.RedactedURL(ntfyMessage.Click)),
 		)
 
 		if err := c.makeRequest(ntfyMessage); err != nil {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"strings"
 
 	"miniflux.app/v2/internal/config"
@@ -19,11 +20,12 @@ import (
 )
 
 func ScrapeWebsite(requestBuilder *fetcher.RequestBuilder, pageURL, rules string) (baseURL string, extractedContent string, err error) {
+	requestedPageURL := pageURL
 	responseHandler := fetcher.NewResponseHandler(requestBuilder.ExecuteRequest(pageURL))
 	defer responseHandler.Close()
 
 	if localizedError := responseHandler.LocalizedError(); localizedError != nil {
-		slog.Warn("Unable to scrape website", slog.String("website_url", pageURL), slog.Any("error", localizedError.Error()))
+		slog.Warn("Unable to scrape website", slog.String("website_url", urllib.RedactedURL(requestedPageURL)), slog.Any("error", localizedError.Error()))
 		return "", "", localizedError.Error()
 	}
 
@@ -50,37 +52,40 @@ func ScrapeWebsite(requestBuilder *fetcher.RequestBuilder, pageURL, rules string
 
 	if sameSite && rules != "" {
 		slog.Debug("Extracting content with custom rules",
-			"url", pageURL,
+			"requested_url", urllib.RedactedURL(requestedPageURL),
+			"url", urllib.RedactedURL(pageURL),
 			"rules", rules,
 		)
-		baseURL, extractedContent, err = findContentUsingCustomRules(htmlDocumentReader, rules)
+		baseURL, extractedContent, err = findContentUsingCustomRulesWithPageURL(htmlDocumentReader, rules, pageURL)
 	} else {
 		slog.Debug("Extracting content with readability",
-			"url", pageURL,
+			"requested_url", urllib.RedactedURL(requestedPageURL),
+			"url", urllib.RedactedURL(pageURL),
 		)
-		baseURL, extractedContent, err = readability.ExtractContent(htmlDocumentReader)
+		baseURL, extractedContent, err = readability.ExtractContentWithPageURL(htmlDocumentReader, pageURL)
 	}
 
 	if baseURL == "" {
 		baseURL = pageURL
 	} else {
-		slog.Debug("Using base URL from HTML document", "base_url", baseURL)
+		slog.Debug("Using base URL from HTML document", "base_url", urllib.RedactedURL(baseURL))
 	}
 
 	return baseURL, extractedContent, nil
 }
 
 func findContentUsingCustomRules(page io.Reader, rules string) (baseURL string, extractedContent string, err error) {
+	return findContentUsingCustomRulesWithPageURL(page, rules, "")
+}
+
+func findContentUsingCustomRulesWithPageURL(page io.Reader, rules, pageURL string) (baseURL string, extractedContent string, err error) {
 	document, err := goquery.NewDocumentFromReader(page)
 	if err != nil {
 		return "", "", err
 	}
 
 	if hrefValue, exists := document.FindMatcher(goquery.Single("head base")).Attr("href"); exists {
-		hrefValue = strings.TrimSpace(hrefValue)
-		if urllib.IsAbsoluteURL(hrefValue) {
-			baseURL = hrefValue
-		}
+		baseURL = resolveHTMLBaseURL(pageURL, hrefValue)
 	}
 
 	var buf strings.Builder
@@ -91,6 +96,32 @@ func findContentUsingCustomRules(page io.Reader, rules string) (baseURL string, 
 	})
 
 	return baseURL, buf.String(), nil
+}
+
+func resolveHTMLBaseURL(pageURL, href string) string {
+	href = strings.TrimSpace(href)
+	if href == "" {
+		return ""
+	}
+
+	reference, err := url.Parse(href)
+	if err != nil {
+		return ""
+	}
+
+	resolved := reference
+	if !reference.IsAbs() {
+		base, err := url.Parse(pageURL)
+		if err != nil || !base.IsAbs() || base.Host == "" {
+			return ""
+		}
+		resolved = base.ResolveReference(reference)
+	}
+
+	if resolved.Host == "" || (!strings.EqualFold(resolved.Scheme, "http") && !strings.EqualFold(resolved.Scheme, "https")) {
+		return ""
+	}
+	return resolved.String()
 }
 
 func getPredefinedScraperRules(websiteURL string) string {

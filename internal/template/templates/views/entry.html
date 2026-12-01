@@ -299,7 +299,9 @@
     <div class="entry-enclosure">
         {{ if .IsImage }}
         <div class="enclosure-image">
-            {{ if (and $.user (mustBeProxyfied "image")) }}
+            {{ if (and $.user (eq $.user.Theme "eink")) }}
+            <img src="{{ einkImageURL .URL }}" data-original-src="{{ .URL | untrustedURL }}" title="{{ .URL }} ({{ .MimeType }})" loading="lazy" alt="{{ .URL }} ({{ .MimeType }})">
+            {{ else if (and $.user (mustBeProxyfied "image")) }}
             <img src="{{ proxyURL .URL }}" title="{{ .URL }} ({{ .MimeType }})" loading="lazy" alt="{{ .URL }} ({{ .MimeType }})">
             {{ else }}
             <img src="{{ .URL | untrustedURL }}" title="{{ .URL }} ({{ .MimeType }})" loading="lazy" alt="{{ .URL }} ({{ .MimeType }})">

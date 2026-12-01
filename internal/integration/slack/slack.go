@@ -29,7 +29,7 @@ func (c *Client) SendSlackMsg(feed *model.Feed, entries model.Entries) error {
 	for _, entry := range entries {
 		slog.Debug("Sending Slack notification",
 			slog.String("title", feed.Title),
-			slog.String("entry_url", entry.URL),
+			slog.String("entry_url", urllib.RedactedURL(entry.URL)),
 		)
 
 		response, err := client.NewRequestBuilder(c.webhookURL).

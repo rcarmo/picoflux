@@ -7,9 +7,10 @@ import "miniflux.app/v2/internal/urllib"
 
 // Job represents a payload sent to the processing queue.
 type Job struct {
-	UserID  int64
-	FeedID  int64
-	FeedURL string
+	UserID    int64
+	FeedID    int64
+	FeedURL   string
+	Scheduled bool
 }
 
 // JobList represents a list of jobs.

@@ -4,6 +4,7 @@
 package storage // import "miniflux.app/v2/internal/storage"
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 
 // feedQueryBuilder builds a SQL query to fetch feeds.
 type feedQueryBuilder struct {
+	ctx               context.Context
 	db                *sql.DB
 	args              []any
 	conditions        []string
@@ -29,7 +31,13 @@ type feedQueryBuilder struct {
 
 // NewFeedQueryBuilder returns a new FeedQueryBuilder.
 func (s *Storage) NewFeedQueryBuilder(userID int64) *feedQueryBuilder {
+	return s.NewFeedQueryBuilderContext(context.Background(), userID)
+}
+
+// NewFeedQueryBuilderContext builds a feed query that observes cancellation.
+func (s *Storage) NewFeedQueryBuilderContext(ctx context.Context, userID int64) *feedQueryBuilder {
 	return &feedQueryBuilder{
+		ctx:               ctx,
 		db:                s.db,
 		args:              []any{userID},
 		conditions:        []string{"f.user_id = $1"},
@@ -206,7 +214,7 @@ func (f *feedQueryBuilder) GetFeeds() (model.Feeds, error) {
 		return nil, err
 	}
 
-	rows, err := f.db.Query(query, f.args...)
+	rows, err := f.db.QueryContext(f.ctx, query, f.args...)
 	if err != nil {
 		return nil, fmt.Errorf(`store: unable to fetch feeds: %w`, err)
 	}
@@ -296,6 +304,9 @@ func (f *feedQueryBuilder) GetFeeds() (model.Feeds, error) {
 		feed.Category.UserID = feed.UserID
 		feeds = append(feeds, &feed)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf(`store: unable to iterate feeds: %w`, err)
+	}
 
 	return feeds, nil
 }
@@ -323,7 +334,7 @@ func (f *feedQueryBuilder) fetchFeedCounter() (unreadCounters map[int64]int, rea
 	}
 	query = fmt.Sprintf(query, join, f.buildCounterCondition())
 
-	rows, err := f.db.Query(query, f.counterArgs...)
+	rows, err := f.db.QueryContext(f.ctx, query, f.counterArgs...)
 	if err != nil {
 		return nil, nil, fmt.Errorf(`store: unable to fetch feed counts: %w`, err)
 	}
@@ -345,6 +356,9 @@ func (f *feedQueryBuilder) fetchFeedCounter() (unreadCounters map[int64]int, rea
 		case model.EntryStatusUnread:
 			unreadCounters[feedID] = count
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf(`store: unable to iterate feed counts: %w`, err)
 	}
 
 	return readCounters, unreadCounters, nil

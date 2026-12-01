@@ -136,6 +136,30 @@ func TestRelativeBaseURL(t *testing.T) {
 	}
 }
 
+func TestRelativeBaseURLResolvedAgainstPage(t *testing.T) {
+	html := `<html><head><base href="../assets/"></head><body><article>Some content</article></body></html>`
+
+	baseURL, _, err := ExtractContentWithPageURL(strings.NewReader(html), "https://example.org/posts/entry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if baseURL != "https://example.org/assets/" {
+		t.Errorf(`Unexpected base URL, got %q`, baseURL)
+	}
+}
+
+func TestRelativeBaseURLRejectsNonHTTPPage(t *testing.T) {
+	html := `<html><head><base href="assets/"></head><body><article>Some content</article></body></html>`
+
+	baseURL, _, err := ExtractContentWithPageURL(strings.NewReader(html), "file:///tmp/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if baseURL != "" {
+		t.Errorf(`Unexpected base URL, got %q`, baseURL)
+	}
+}
+
 func TestWithoutBaseURL(t *testing.T) {
 	html := `
 		<html>

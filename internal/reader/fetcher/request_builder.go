@@ -38,6 +38,8 @@ var (
 
 type RequestBuilder struct {
 	headers            http.Header
+	context            context.Context
+	credentialOrigin   string
 	clientProxyURL     *url.URL
 	clientTimeout      time.Duration
 	useClientProxy     bool
@@ -107,6 +109,24 @@ func (r *RequestBuilder) WithUsernameAndPassword(username, password string) *Req
 	return r
 }
 
+// WithCredentialOrigin restricts cookies and authorization headers to the
+// supplied HTTP(S) origin. Builders reused for article scraping or icon
+// discovery must set this to the feed's persisted URL instead of allowing a
+// request-time redirect to broaden the credential scope.
+func (r *RequestBuilder) WithCredentialOrigin(rawURL string) *RequestBuilder {
+	r.credentialOrigin = rawURL
+	return r
+}
+
+// WithDefaultCredentialOrigin binds the origin only when the caller did not
+// already provide a persisted credential origin.
+func (r *RequestBuilder) WithDefaultCredentialOrigin(rawURL string) *RequestBuilder {
+	if r.credentialOrigin == "" {
+		r.credentialOrigin = rawURL
+	}
+	return r
+}
+
 func (r *RequestBuilder) WithProxyRotator(proxyRotator *proxyrotator.ProxyRotator) *RequestBuilder {
 	r.proxyRotator = proxyRotator
 	return r
@@ -152,20 +172,45 @@ func (r *RequestBuilder) WithoutCompression() *RequestBuilder {
 	return r
 }
 
+func (r *RequestBuilder) WithContext(ctx context.Context) *RequestBuilder {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	r.context = ctx
+	return r
+}
+
 func (r *RequestBuilder) ExecuteRequest(requestURL string) (*http.Response, error) {
+	ctx := r.context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return r.ExecuteRequestWithContext(ctx, requestURL)
+}
+
+func (r *RequestBuilder) ExecuteRequestWithContext(ctx context.Context, requestURL string) (*http.Response, error) {
 	var clientProxyURL *url.URL
+	proxyIsOperatorTrusted := false
 
 	switch {
 	case r.feedProxyURL != "":
 		var err error
 		clientProxyURL, err = url.Parse(r.feedProxyURL)
 		if err != nil {
-			return nil, fmt.Errorf(`fetcher: invalid feed proxy URL %q: %w`, r.feedProxyURL, err)
+			return nil, fmt.Errorf(`fetcher: invalid feed proxy URL %q: %w`, urllib.RedactedURL(r.feedProxyURL), urllib.RedactURLInError(err))
+		}
+		if !urllib.IsValidProxyURL(r.feedProxyURL) {
+			return nil, fmt.Errorf("fetcher: invalid feed proxy URL %q", urllib.RedactedURL(r.feedProxyURL))
+		}
+		if config.Opts == nil || !config.Opts.FetcherAllowPrivateNetworks() {
+			return nil, errors.New("fetcher: user-supplied feed proxies are disabled while private-network egress is blocked; configure an operator proxy instead")
 		}
 	case r.useClientProxy && r.clientProxyURL != nil:
 		clientProxyURL = r.clientProxyURL
+		proxyIsOperatorTrusted = true
 	case r.proxyRotator != nil && r.proxyRotator.HasProxies():
 		clientProxyURL = r.proxyRotator.GetNextProxy()
+		proxyIsOperatorTrusted = true
 	}
 
 	directDialer := &net.Dialer{
@@ -183,8 +228,10 @@ func (r *RequestBuilder) ExecuteRequest(requestURL string) (*http.Response, erro
 	// are then decided by the same call.
 	envProxyFunc := httpproxy.FromEnvironment().ProxyFunc()
 
-	trustedProxies := &trustedProxyAddresses{}
-	trustedProxies.add(clientProxyURL)
+	trustedProxy := &trustedProxyAddress{}
+	if proxyIsOperatorTrusted {
+		trustedProxy.set(clientProxyURL)
+	}
 
 	// Perform the private-network check inside the dialer's Control callback,
 	// which fires after DNS resolution but before the TCP connection is made.
@@ -211,7 +258,7 @@ func (r *RequestBuilder) ExecuteRequest(requestURL string) (*http.Response, erro
 		Proxy: func(req *http.Request) (*url.URL, error) {
 			proxyURL, err := envProxyFunc(req.URL)
 			if err == nil {
-				trustedProxies.add(proxyURL)
+				trustedProxy.set(proxyURL)
 			}
 
 			return proxyURL, err
@@ -224,10 +271,10 @@ func (r *RequestBuilder) ExecuteRequest(requestURL string) (*http.Response, erro
 
 	transport.DialContext = directDialer.DialContext
 	if !allowPrivateNetworks {
-		// Explicitly configured proxies are a trusted hop. Keep the private-network
-		// check for direct requests and redirects, but allow the connection to the proxy itself.
+		// Only operator-selected proxies are a trusted hop. Keep the private-network
+		// check for direct requests, redirects, and user-selected per-feed proxies.
 		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if trustedProxies.contains(normalizeDialAddress(addr)) {
+			if trustedProxy.matches(normalizeDialAddress(addr)) {
 				return proxyDialer.DialContext(ctx, network, addr)
 			}
 
@@ -259,27 +306,62 @@ func (r *RequestBuilder) ExecuteRequest(requestURL string) (*http.Response, erro
 	var clientProxyURLRedacted string
 	if clientProxyURL != nil {
 		transport.Proxy = http.ProxyURL(clientProxyURL)
-		clientProxyURLRedacted = clientProxyURL.Redacted()
+		clientProxyURLRedacted = urllib.RedactedURL(clientProxyURL.String())
 	}
 
 	client := &http.Client{
-		Timeout: r.clientTimeout,
+		Timeout:   r.clientTimeout,
+		Transport: transport,
 	}
 
-	if r.withoutRedirects {
-		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse
+	req, err := http.NewRequestWithContext(ctx, "GET", requestURL, nil)
+	if err != nil {
+		return nil, urllib.RedactURLInError(err)
+	}
+
+	credentialURL := req.URL
+	if r.credentialOrigin != "" {
+		credentialURL, err = url.Parse(r.credentialOrigin)
+		if err != nil || !credentialURL.IsAbs() || credentialURL.Host == "" {
+			return nil, fmt.Errorf("fetcher: invalid credential origin %q", urllib.RedactedURL(r.credentialOrigin))
 		}
 	}
 
-	client.Transport = transport
+	requestHeaders := r.headers.Clone()
+	if !sameOrigin(req.URL, credentialURL) {
+		stripSensitiveHeaders(requestHeaders)
+		req.URL.User = nil
+	}
+	req.Header = requestHeaders
 
-	req, err := http.NewRequest("GET", requestURL, nil)
-	if err != nil {
-		return nil, err
+	client.CheckRedirect = func(redirectedRequest *http.Request, via []*http.Request) error {
+		if r.withoutRedirects {
+			return http.ErrUseLastResponse
+		}
+		if len(via) >= 10 {
+			return errors.New("fetcher: stopped after 10 redirects")
+		}
+
+		previous := via[len(via)-1]
+		if previous.URL.Scheme == "https" && redirectedRequest.URL.Scheme != "https" && requestHasSensitiveHeaders(previous) {
+			return errors.New("fetcher: refusing to send authenticated request to downgraded redirect")
+		}
+		if !sameOrigin(redirectedRequest.URL, credentialURL) {
+			stripSensitiveHeaders(redirectedRequest.Header)
+			redirectedRequest.Header.Del("Referer")
+			redirectedRequest.URL.User = nil
+		}
+		if !allowPrivateNetworks && clientProxyURL != nil && !proxyIsOperatorTrusted {
+			return ensurePublicRequestTarget(ctx, redirectedRequest.URL)
+		}
+		return nil
 	}
 
-	req.Header = r.headers
+	if !allowPrivateNetworks && clientProxyURL != nil && !proxyIsOperatorTrusted {
+		if err := ensurePublicRequestTarget(req.Context(), req.URL); err != nil {
+			return nil, err
+		}
+	}
 	if r.disableCompression {
 		req.Header.Set("Accept-Encoding", "identity")
 	} else {
@@ -309,11 +391,92 @@ func (r *RequestBuilder) ExecuteRequest(requestURL string) (*http.Response, erro
 	return response, urllib.RedactURLInError(err)
 }
 
+func sameOrigin(left, right *url.URL) bool {
+	if left == nil || right == nil {
+		return false
+	}
+	return strings.EqualFold(left.Scheme, right.Scheme) &&
+		strings.EqualFold(left.Hostname(), right.Hostname()) &&
+		effectivePort(left) == effectivePort(right)
+}
+
+func effectivePort(candidate *url.URL) string {
+	if port := candidate.Port(); port != "" {
+		return port
+	}
+	if candidate.Scheme == "http" {
+		return "80"
+	}
+	if candidate.Scheme == "https" {
+		return "443"
+	}
+	return ""
+}
+
+func requestHasSensitiveHeaders(request *http.Request) bool {
+	if request == nil {
+		return false
+	}
+	for name := range request.Header {
+		if isSensitiveFetcherHeader(name) {
+			return true
+		}
+	}
+	return request.URL != nil && request.URL.User != nil
+}
+
+func stripSensitiveHeaders(headers http.Header) {
+	for name := range headers {
+		if isSensitiveFetcherHeader(name) {
+			headers.Del(name)
+		}
+	}
+}
+
+func isSensitiveFetcherHeader(name string) bool {
+	name = strings.ToLower(name)
+	return name == "authorization" ||
+		name == "cookie" ||
+		name == "proxy-authorization" ||
+		strings.Contains(name, "api-key") ||
+		strings.Contains(name, "apikey") ||
+		strings.Contains(name, "token") ||
+		strings.Contains(name, "secret") ||
+		strings.HasSuffix(name, "-key")
+}
+
+func ensurePublicRequestTarget(ctx context.Context, target *url.URL) error {
+	if target == nil || target.Hostname() == "" {
+		return ErrHostnameResolution
+	}
+
+	if ip := net.ParseIP(target.Hostname()); ip != nil {
+		if urllib.IsNonPublicIP(ip) {
+			return fmt.Errorf("%w %q", ErrPrivateNetworkHost, target.Hostname())
+		}
+		return nil
+	}
+
+	addresses, err := net.DefaultResolver.LookupIP(ctx, "ip", target.Hostname())
+	if err != nil {
+		return fmt.Errorf("%w %q: %v", ErrHostnameResolution, target.Hostname(), err)
+	}
+	if len(addresses) == 0 {
+		return fmt.Errorf("%w %q", ErrHostnameResolution, target.Hostname())
+	}
+	for _, address := range addresses {
+		if urllib.IsNonPublicIP(address) {
+			return fmt.Errorf("%w %q", ErrPrivateNetworkHost, target.Hostname())
+		}
+	}
+	return nil
+}
+
 // redactedHeaders returns a copy of headers with the credential values replaced, for logging.
 func redactedHeaders(headers http.Header) http.Header {
 	redacted := headers.Clone()
-	for _, headerName := range []string{"Authorization", "Cookie", "Proxy-Authorization", "X-Goog-Api-Key"} {
-		if redacted.Get(headerName) != "" {
+	for headerName := range redacted {
+		if isSensitiveFetcherHeader(headerName) {
 			redacted.Set(headerName, "<redacted>")
 		}
 	}
@@ -351,31 +514,22 @@ func normalizeProxyDialAddress(proxyURL *url.URL) string {
 	return net.JoinHostPort(strings.ToLower(proxyURL.Hostname()), port)
 }
 
-// trustedProxyAddresses holds the dial addresses of the proxies used for a
-// request. The proxy taken from the environment is resolved per request URL, so
-// a redirect can select a different proxy than the initial request did.
-type trustedProxyAddresses struct {
-	mu        sync.Mutex
-	addresses []string
+// trustedProxyAddress records only the proxy selected for the current hop.
+// Redirects may switch environment proxies; retaining older proxy addresses
+// would incorrectly trust a later direct connection to an old proxy host.
+type trustedProxyAddress struct {
+	mu      sync.RWMutex
+	address string
 }
 
-func (p *trustedProxyAddresses) add(proxyURL *url.URL) {
-	address := normalizeProxyDialAddress(proxyURL)
-	if address == "" {
-		return
-	}
-
+func (p *trustedProxyAddress) set(proxyURL *url.URL) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-
-	if !slices.Contains(p.addresses, address) {
-		p.addresses = append(p.addresses, address)
-	}
+	p.address = normalizeProxyDialAddress(proxyURL)
 }
 
-func (p *trustedProxyAddresses) contains(address string) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	return slices.Contains(p.addresses, address)
+func (p *trustedProxyAddress) matches(address string) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.address != "" && p.address == address
 }

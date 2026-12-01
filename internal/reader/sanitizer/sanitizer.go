@@ -130,18 +130,18 @@ var (
 		"youtube.com":          {},
 	}
 
-	blockedResourceURLSubstrings = []string{
-		"api.flattr.com",
-		"www.facebook.com/sharer.php",
-		"feeds.feedburner.com",
-		"feedsportal.com",
-		"linkedin.com/shareArticle",
-		"pinterest.com/pin/create/button/",
-		"stats.wordpress.com",
-		"twitter.com/intent/tweet",
-		"twitter.com/share",
-		"x.com/intent/tweet",
-		"x.com/share",
+	blockedResources = []blockedResourceRule{
+		{hostname: "api.flattr.com"},
+		{hostname: "facebook.com", path: "/sharer.php"},
+		{hostname: "feeds.feedburner.com"},
+		{hostname: "feedsportal.com"},
+		{hostname: "linkedin.com", path: "/shareArticle"},
+		{hostname: "pinterest.com", path: "/pin/create/button"},
+		{hostname: "stats.wordpress.com"},
+		{hostname: "twitter.com", path: "/intent/tweet"},
+		{hostname: "twitter.com", path: "/share"},
+		{hostname: "x.com", path: "/intent/tweet"},
+		{hostname: "x.com", path: "/share"},
 	}
 
 	dataAttributeAllowedPrefixes = []string{
@@ -310,9 +310,25 @@ func hasRequiredAttributes(s *mandatoryAttributesStruct, tagName string) bool {
 	return true
 }
 
+type blockedResourceRule struct {
+	hostname string
+	path     string
+}
+
 func isBlockedResource(absoluteURL string) bool {
-	for _, blockedURL := range blockedResourceURLSubstrings {
-		if strings.Contains(absoluteURL, blockedURL) {
+	parsedURL, err := url.Parse(absoluteURL)
+	if err != nil {
+		return false
+	}
+
+	hostname := strings.TrimSuffix(strings.ToLower(parsedURL.Hostname()), ".")
+	hostname = strings.TrimPrefix(hostname, "www.")
+	path := parsedURL.Path
+	for _, blocked := range blockedResources {
+		if hostname != blocked.hostname {
+			continue
+		}
+		if blocked.path == "" || path == blocked.path || strings.HasPrefix(path, blocked.path+"/") {
 			return true
 		}
 	}
@@ -535,17 +551,13 @@ func sanitizeAttributes(htmlAttrs *bytes.Buffer, parsedBaseUrl *url.URL, tagName
 				value = attribute.Val
 				isAnchorLink = true
 			default:
-				if isBlockedResource(value) {
-					return false
-				}
-
 				var err error
 				value, err = urllib.ResolveToAbsoluteURLWithParsedBaseURL(parsedBaseUrl, value)
 				if err != nil {
 					continue
 				}
 
-				if !HasValidURIScheme(value) {
+				if !HasValidURIScheme(value) || isBlockedResource(value) {
 					continue
 				}
 

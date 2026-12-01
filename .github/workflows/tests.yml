@@ -10,21 +10,21 @@ on:
 jobs:
   unit-tests:
     name: Unit Tests
+    timeout-minutes: 30
     runs-on: ${{ matrix.os }}
     strategy:
       max-parallel: 4
       matrix:
         os: [ubuntu-latest, windows-latest, macOS-latest]
+    env:
+      PROFILE_RUN_DIR: .profiles/ci/unit-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-    - name: Configure project temporary root
-      shell: bash
-      run: echo "PROJECT_TMP_BASE=$RUNNER_TEMP" >> "$GITHUB_ENV"
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Set up Go
       uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
       with:
-        go-version: '1.27.1'
+        go-version: '1.27.4'
     - name: Run unit tests with coverage and race conditions checking
       if: matrix.os == 'ubuntu-latest'
       run: make test
@@ -32,19 +32,37 @@ jobs:
       if: matrix.os != 'ubuntu-latest'
       shell: bash
       run: scripts/test-profile.sh
+    - name: Upload unit-test profiles and logs
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: profiles-unit-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ env.PROFILE_RUN_DIR }}
+        if-no-files-found: warn
+        include-hidden-files: true
+        retention-days: 7
 
   integration-tests:
     name: Integration Tests
+    timeout-minutes: 30
     runs-on: ubuntu-latest
+    env:
+      PROFILE_RUN_DIR: .profiles/ci/integration-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-    - name: Configure project temporary root
-      shell: bash
-      run: echo "PROJECT_TMP_BASE=$RUNNER_TEMP" >> "$GITHUB_ENV"
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Set up Go
       uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
       with:
-        go-version: '1.27.1'
+        go-version: '1.27.4'
     - name: Run integration tests
       run: make integration-test
+    - name: Upload integration-test profiles and logs
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: profiles-integration-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ env.PROFILE_RUN_DIR }}
+        if-no-files-found: warn
+        include-hidden-files: true
+        retention-days: 7

@@ -28,7 +28,7 @@ window.picofluxInitializeRoot = (root = document) => {
  * @param {Object} [body] - The body of the request (optional).
  * @returns {Promise<Response>} The response from the fetch request.
  */
-function sendPOSTRequest(url, body = null) {
+async function sendPOSTRequest(url, body = null, {expectRedirect = false, expectedRedirectURL = ""} = {}) {
     const options = {
         method: "POST",
         headers: {
@@ -41,7 +41,72 @@ function sendPOSTRequest(url, body = null) {
         options.body = JSON.stringify(body);
     }
 
-    return fetch(url, options);
+    let response;
+    try {
+        response = await fetch(url, options);
+    } catch (error) {
+        throw new Error(document.body.dataset.requestError || error.message);
+    }
+
+    if (expectRedirect) {
+        const finalURL = new URL(response.url, window.location.href);
+        const loginURL = new URL(document.body.dataset.loginUrl || "/login", window.location.href);
+        const redirectedToLogin = response.redirected && finalURL.origin === loginURL.origin && finalURL.pathname === loginURL.pathname;
+        const contentType = response.headers.get("Content-Type") || "";
+        const expectedURL = expectedRedirectURL
+            ? new URL(expectedRedirectURL, window.location.href)
+            : null;
+        const unexpectedRedirect = expectedURL && (!response.redirected ||
+            finalURL.origin !== expectedURL.origin || finalURL.pathname !== expectedURL.pathname);
+        if (!response.redirected || redirectedToLogin ||
+            unexpectedRedirect || !contentType.toLowerCase().startsWith("text/html")) {
+            throw new Error(document.body.dataset.requestError || response.statusText);
+        }
+    } else if (response.redirected) {
+        throw new Error(document.body.dataset.requestError || response.statusText);
+    }
+
+    if (!response.ok) {
+        let message = document.body.dataset.requestError || response.statusText;
+        try {
+            const data = await response.clone().json();
+            if (typeof data?.error_message === "string" && data.error_message) {
+                message = data.error_message;
+            }
+        } catch (_) {
+            // Keep the localized fallback for empty or non-JSON error bodies.
+        }
+        const error = new Error(message);
+        error.status = response.status;
+        throw error;
+    }
+
+    return response;
+}
+
+/**
+ * Parse and validate a successful JSON POST response before mutating the page.
+ *
+ * @param {Response} response
+ * @param {(data: any) => boolean} validator
+ * @returns {Promise<any>}
+ */
+async function parsePOSTResponse(response, validator) {
+    const contentType = response.headers.get("Content-Type") || "";
+    if (!contentType.toLowerCase().startsWith("application/json")) {
+        throw new Error(document.body.dataset.requestError);
+    }
+
+    let data;
+    try {
+        data = await response.json();
+    } catch (_) {
+        throw new Error(document.body.dataset.requestError);
+    }
+    if (!validator(data)) {
+        throw new Error(document.body.dataset.requestError);
+    }
+    return data;
 }
 
 /**
@@ -203,6 +268,9 @@ function setIconAndLabelElement(parentElement, iconName, labelText) {
 function setButtonToLoadingState(buttonElement) {
     const originalChildNodes = Array.from(buttonElement.childNodes);
 
+    buttonElement.dataset.loading = "true";
+    buttonElement.setAttribute("aria-busy", "true");
+    if ("disabled" in buttonElement) buttonElement.disabled = true;
     buttonElement.replaceChildren(createIconLabelElement(buttonElement.dataset.labelLoading));
 
     return originalChildNodes;
@@ -217,6 +285,9 @@ function setButtonToLoadingState(buttonElement) {
  */
 function restoreButtonState(buttonElement, originalChildNodes) {
     buttonElement.replaceChildren(...originalChildNodes);
+    delete buttonElement.dataset.loading;
+    buttonElement.removeAttribute("aria-busy");
+    if ("disabled" in buttonElement) buttonElement.disabled = false;
 }
 
 /**
@@ -226,6 +297,9 @@ function restoreButtonState(buttonElement, originalChildNodes) {
  */
 function setButtonToSavedState(buttonElement) {
     buttonElement.dataset.completed = "true";
+    delete buttonElement.dataset.loading;
+    buttonElement.removeAttribute("aria-busy");
+    if ("disabled" in buttonElement) buttonElement.disabled = false;
     setIconAndLabelElement(buttonElement, "save", buttonElement.dataset.labelDone);
 }
 
@@ -237,6 +311,9 @@ function setButtonToSavedState(buttonElement) {
  */
 function setStarredButtonState(buttonElement, newState) {
     buttonElement.dataset.value = newState;
+    delete buttonElement.dataset.loading;
+    buttonElement.removeAttribute("aria-busy");
+    if ("disabled" in buttonElement) buttonElement.disabled = false;
     const iconType = newState === "star" ? "unstar" : "star";
     setIconAndLabelElement(buttonElement, iconType, buttonElement.dataset[newState === "star" ? "labelUnstar" : "labelStar"]);
 }
@@ -249,6 +326,9 @@ function setStarredButtonState(buttonElement, newState) {
  */
 function setReadStatusButtonState(buttonElement, newState) {
     buttonElement.dataset.value = newState;
+    delete buttonElement.dataset.loading;
+    buttonElement.removeAttribute("aria-busy");
+    if ("disabled" in buttonElement) buttonElement.disabled = false;
     const iconType = newState === "read" ? "unread" : "read";
     setIconAndLabelElement(buttonElement, iconType, buttonElement.dataset[newState === "read" ? "labelUnread" : "labelRead"]);
 }
@@ -393,23 +473,37 @@ function readingHistoryDirectionFromPage(page) {
 
 function initializeEInkImageAdaptationToggle(root = document) {
     root.querySelectorAll(".entry-content img, .entry-enclosures img").forEach((image) => {
-        if (!image.dataset.originalSrc || image._picofluxEinkBound === true) return;
-        image._picofluxEinkBound = true;
+        if (image._picofluxEinkBound === true) return;
+        const picture = image.closest("picture");
+        const pictureSources = picture ? Array.from(picture.querySelectorAll("source[data-original-srcset]")) : [];
+        if (!image.dataset.originalSrc && !image.dataset.originalSrcset && pictureSources.length === 0) return;
 
-        image.dataset.adaptedSrc = image.currentSrc || image.src;
-        if (image.srcset) {
-            image.dataset.adaptedSrcset = image.srcset;
-        }
+        image._picofluxEinkBound = true;
+        image.dataset.adaptedSrc = image.getAttribute("src") || "";
+        image.dataset.adaptedSrcset = image.getAttribute("srcset") || "";
+        const adaptedSources = pictureSources.map((source) => ({
+            source,
+            srcset: source.getAttribute("srcset") || ""
+        }));
+
         image.title = image.title || "Click to toggle the original image";
         image.addEventListener("click", (event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
-            if (image.classList.toggle("image-adaptation-off")) {
-                image.src = image.dataset.originalSrc;
-                if (image.dataset.originalSrcset) image.srcset = image.dataset.originalSrcset;
-            } else {
-                image.src = image.dataset.adaptedSrc;
-                if (image.dataset.adaptedSrcset) image.srcset = image.dataset.adaptedSrcset;
+            const showOriginal = image.classList.toggle("image-adaptation-off");
+            const src = showOriginal ? image.dataset.originalSrc : image.dataset.adaptedSrc;
+            const srcset = showOriginal ? image.dataset.originalSrcset : image.dataset.adaptedSrcset;
+            if (src) image.setAttribute("src", src);
+            else image.removeAttribute("src");
+            if (srcset) image.setAttribute("srcset", srcset);
+            else image.removeAttribute("srcset");
+
+            for (const adaptedSource of adaptedSources) {
+                const sourceSrcset = showOriginal
+                    ? adaptedSource.source.dataset.originalSrcset
+                    : adaptedSource.srcset;
+                if (sourceSrcset) adaptedSource.source.setAttribute("srcset", sourceSrcset);
+                else adaptedSource.source.removeAttribute("srcset");
             }
         });
     });
@@ -743,15 +837,15 @@ function showKeyboardShortcutsAction() {
  * Mark all visible entries on the current page as read.
  */
 function markPageAsReadAction() {
+    const actionElement = document.querySelector(":is(a, button)[data-action=markPageAsRead]");
     const items = getVisibleEntries();
-    if (items.length === 0) return;
+    if (items.length === 0 || actionElement?.dataset.loading) return;
+    if (actionElement) actionElement.dataset.loading = "true";
 
     const entryIDs = items.map((element) => parseInt(element.dataset.id, 10));
 
-    // Batch DOM writes after all reads
-    items.forEach((element) => element.classList.add("item-status-read"));
-
-    updateEntriesStatus(entryIDs, "read", () => {
+    return updateEntriesStatus(entryIDs, "read", () => {
+        items.forEach((element) => element.classList.add("item-status-read"));
         const element = document.querySelector(":is(a, button)[data-action=markPageAsRead]");
         const showOnlyUnread = element?.dataset.showOnlyUnread || false;
 
@@ -760,6 +854,8 @@ function markPageAsReadAction() {
         } else {
             goToPage("next", true);
         }
+    }).finally(() => {
+        if (actionElement) delete actionElement.dataset.loading;
     });
 }
 
@@ -774,22 +870,25 @@ function markPageAsReadAction() {
  */
 function handleEntryStatus(navigationDirection, element, setToRead) {
     const currentEntry = findEntry(element);
+    if (!currentEntry) return;
 
-    if (currentEntry) {
-        if (!setToRead || currentEntry.querySelector(":is(a, button)[data-toggle-status]").dataset.value === "unread") {
-            toggleEntryStatus(currentEntry, isEntryView());
+    const buttonElement = currentEntry.querySelector(":is(a, button)[data-toggle-status]");
+    const needsUpdate = !setToRead || buttonElement?.dataset.value === "unread";
+    const statusUpdate = needsUpdate ? toggleEntryStatus(currentEntry, isEntryView()) : null;
+    if (!isListView() || !currentEntry.classList.contains("current-item")) return statusUpdate;
+
+    const navigate = () => {
+        switch (navigationDirection) {
+        case "previous":
+            goToListItem(-1);
+            break;
+        case "next":
+            goToListItem(1);
+            break;
         }
-        if (isListView() && currentEntry.classList.contains('current-item')) {
-            switch (navigationDirection) {
-            case "previous":
-                goToListItem(-1);
-                break;
-            case "next":
-                goToListItem(1);
-                break;
-            }
-        }
-    }
+    };
+    if (statusUpdate) return statusUpdate.then(navigate).catch(() => {});
+    navigate();
 }
 
 /**
@@ -801,14 +900,13 @@ function handleEntryStatus(navigationDirection, element, setToRead) {
 function toggleEntryStatus(element, toasting) {
     const entryID = parseInt(element.dataset.id, 10);
     const buttonElement = element.querySelector(":is(a, button)[data-toggle-status]");
-    if (!buttonElement) return;
+    if (!buttonElement || buttonElement.dataset.loading) return;
 
     const currentStatus = buttonElement.dataset.value;
     const newStatus = currentStatus === "read" ? "unread" : "read";
+    const originalChildNodes = setButtonToLoadingState(buttonElement);
 
-    setButtonToLoadingState(buttonElement);
-
-    updateEntriesStatus([entryID], newStatus, () => {
+    return updateEntriesStatus([entryID], newStatus, () => {
         setReadStatusButtonState(buttonElement, newStatus);
 
         if (toasting) {
@@ -820,6 +918,11 @@ function toggleEntryStatus(element, toasting) {
         if (isListView() && getVisibleEntries().length === 0) {
             window.location.reload();
         }
+    }).catch((error) => {
+        console.error("Unable to update entry status:", error);
+        restoreButtonState(buttonElement, originalChildNodes);
+        showToastNotification("", error.message || document.body.dataset.requestError);
+        throw error;
     });
 }
 
@@ -858,14 +961,13 @@ function handleRefreshAllFeedsAction() {
  */
 function updateEntriesStatus(entryIDs, status, callback) {
     const url = document.body.dataset.entriesStatusUrl;
-    sendPOSTRequest(url, { entry_ids: entryIDs, status: status }).then((resp) => {
-        resp.json().then(count => {
-            if (callback) {
-                callback(resp);
-            }
+    return sendPOSTRequest(url, { entry_ids: entryIDs, status: status })
+        .then((response) => parsePOSTResponse(response, (count) => Number.isSafeInteger(count) && count >= 0))
+        .then((count) => {
+            if (callback) callback(count);
             updateUnreadCounterValue(status === "read" ? -count : count);
+            return count;
         });
-    });
 }
 
 /**
@@ -878,16 +980,22 @@ function handleSaveEntryAction(element = null) {
     if (!currentEntry) return;
 
     const buttonElement = currentEntry.querySelector(":is(a, button)[data-save-entry]");
-    if (!buttonElement || buttonElement.dataset.completed) return;
+    if (!buttonElement || buttonElement.dataset.completed || buttonElement.dataset.loading) return;
 
-    setButtonToLoadingState(buttonElement);
-
-    sendPOSTRequest(buttonElement.dataset.saveUrl).then(() => {
-        setButtonToSavedState(buttonElement);
-        if (isEntryView()) {
-            showToastNotification("save", buttonElement.dataset.toastDone);
-        }
-    });
+    const originalChildNodes = setButtonToLoadingState(buttonElement);
+    sendPOSTRequest(buttonElement.dataset.saveUrl)
+        .then((response) => parsePOSTResponse(response, (data) => typeof data?.message === "string" && data.message.length > 0))
+        .then(() => {
+            setButtonToSavedState(buttonElement);
+            if (isEntryView()) {
+                showToastNotification("save", buttonElement.dataset.toastDone);
+            }
+        })
+        .catch((error) => {
+            console.error("Unable to save entry:", error);
+            restoreButtonState(buttonElement, originalChildNodes);
+            showToastNotification("", error.message || document.body.dataset.requestError);
+        });
 }
 
 /**
@@ -900,21 +1008,24 @@ function handleStarAction(element) {
     if (!currentEntry) return;
 
     const buttonElement = currentEntry.querySelector(":is(a, button)[data-toggle-starred]");
-    if (!buttonElement) return;
+    if (!buttonElement || buttonElement.dataset.loading) return;
 
-    setButtonToLoadingState(buttonElement);
+    const originalChildNodes = setButtonToLoadingState(buttonElement);
+    sendPOSTRequest(buttonElement.dataset.starUrl)
+        .then((response) => parsePOSTResponse(response, (data) => typeof data?.starred === "boolean"))
+        .then(({ starred }) => {
+            const newState = starred ? "star" : "unstar";
+            setStarredButtonState(buttonElement, newState);
 
-    sendPOSTRequest(buttonElement.dataset.starUrl).then(() => {
-        const currentState = buttonElement.dataset.value;
-        const isStarred = currentState === "star";
-        const newStarStatus = isStarred ? "unstar" : "star";
-
-        setStarredButtonState(buttonElement, newStarStatus);
-
-        if (isEntryView()) {
-            showToastNotification(currentState, buttonElement.dataset[isStarred ? "toastUnstar" : "toastStar"]);
-        }
-    });
+            if (isEntryView()) {
+                showToastNotification(newState, buttonElement.dataset[starred ? "toastStar" : "toastUnstar"]);
+            }
+        })
+        .catch((error) => {
+            console.error("Unable to change starred state:", error);
+            restoreButtonState(buttonElement, originalChildNodes);
+            showToastNotification("", error.message || document.body.dataset.requestError);
+        });
 }
 
 /**
@@ -928,30 +1039,26 @@ function handleFetchOriginalContentAction() {
     const buttonElement = document.querySelector(":is(a, button)[data-fetch-content-entry]");
     if (!buttonElement || buttonElement.dataset.loading) return;
 
-    buttonElement.dataset.loading = "true";
     const originalChildNodes = setButtonToLoadingState(buttonElement);
 
-    sendPOSTRequest(buttonElement.dataset.fetchContentUrl).then((response) => {
-        return response.json().then((data) => {
-            if (!response.ok) {
-                throw new Error(data.error_message || response.statusText);
+    sendPOSTRequest(buttonElement.dataset.fetchContentUrl)
+        .then((response) => parsePOSTResponse(response, (data) =>
+            typeof data?.content === "string" && data.content.length > 0 && typeof data?.reading_time === "string"))
+        .then((data) => {
+            document.querySelector(".entry-content").innerHTML = articleHTMLPolicy.createHTML(data.content);
+            const entryReadingtimeElement = document.querySelector(".entry-reading-time");
+            if (entryReadingtimeElement) {
+                entryReadingtimeElement.textContent = data.reading_time;
             }
-
-            if (data.content && data.reading_time) {
-                document.querySelector(".entry-content").innerHTML = articleHTMLPolicy.createHTML(data.content);
-                const entryReadingtimeElement = document.querySelector(".entry-reading-time");
-                if (entryReadingtimeElement) {
-                    entryReadingtimeElement.textContent = data.reading_time;
-                }
-            }
+            initializeEInkImageAdaptationToggle();
+        })
+        .catch((error) => {
+            console.error("Unable to fetch original content:", error);
+            showToastNotification("", error.message || document.body.dataset.requestError);
+        })
+        .finally(() => {
+            restoreButtonState(buttonElement, originalChildNodes);
         });
-    }).catch((error) => {
-        console.error("Unable to fetch original content:", error);
-        showToastNotification("", error.message);
-    }).finally(() => {
-        restoreButtonState(buttonElement, originalChildNodes);
-        delete buttonElement.dataset.loading;
-    });
 }
 
 /**
@@ -1004,13 +1111,16 @@ function openOriginalLinkFromListView() {
     const isStarredPage = document.location.href === document.querySelector(':is(a, button)[data-page=starred]').href;
     if (isStarredPage) return;
 
-    // Navigate to next item
-    goToListItem(1);
-
-    // Mark as read if currently unread
-    if (currentItem.classList.replace("item-status-unread", "item-status-read")) {
+    if (currentItem.classList.contains("item-status-unread")) {
         const entryID = parseInt(currentItem.dataset.id, 10);
-        updateEntriesStatus([entryID], "read");
+        updateEntriesStatus([entryID], "read", () => {
+            currentItem.classList.replace("item-status-unread", "item-status-read");
+            goToListItem(1);
+        }).catch((error) => {
+            showToastNotification("", error.message || document.body.dataset.requestError);
+        });
+    } else {
+        goToListItem(1);
     }
 }
 
@@ -1050,9 +1160,16 @@ function openSelectedItemAction() {
  */
 function handleRemoveFeedAction() {
     const unsubscribeLink = document.querySelector("[data-action=remove-feed]");
-    if (unsubscribeLink) {
-        sendPOSTRequest(unsubscribeLink.dataset.url).then(() => {
+    if (unsubscribeLink && !unsubscribeLink.dataset.loading) {
+        unsubscribeLink.dataset.loading = "true";
+        sendPOSTRequest(unsubscribeLink.dataset.url, null, {
+            expectRedirect: true,
+            expectedRedirectURL: unsubscribeLink.dataset.redirectUrl || ""
+        }).then(() => {
             window.location.href = unsubscribeLink.dataset.redirectUrl || window.location.href;
+        }).catch((error) => {
+            delete unsubscribeLink.dataset.loading;
+            showToastNotification("", error.message || document.body.dataset.requestError);
         });
     }
 }
@@ -1113,6 +1230,21 @@ function handleConfirmationMessage(linkElement, callback) {
 
         questionElement.remove();
         containerElement.appendChild(loadingElement);
+        return loadingElement;
+    }
+
+    function runConfirmedAction(loadingElement, action) {
+        const recover = (error) => {
+            loadingElement.remove();
+            linkElement.style.display = "inline";
+            showToastNotification("", error?.message || document.body.dataset.requestError);
+        };
+        try {
+            const result = action();
+            if (result && typeof result.catch === "function") result.catch(recover);
+        } catch (error) {
+            recover(error);
+        }
     }
 
     const yesElement = document.createElement("button");
@@ -1120,9 +1252,8 @@ function handleConfirmationMessage(linkElement, callback) {
     yesElement.onclick = (event) => {
         event.preventDefault();
 
-        createLoadingElement();
-
-        callback(linkElement.dataset.url, linkElement.dataset.redirectUrl);
+        const loadingElement = createLoadingElement();
+        runConfirmedAction(loadingElement, () => callback(linkElement.dataset.url, linkElement.dataset.redirectUrl));
     };
 
     const noElement = document.createElement("button");
@@ -1132,9 +1263,8 @@ function handleConfirmationMessage(linkElement, callback) {
 
         const noActionUrl = linkElement.dataset.noActionUrl;
         if (noActionUrl) {
-            createLoadingElement();
-
-            callback(noActionUrl, linkElement.dataset.redirectUrl);
+            const loadingElement = createLoadingElement();
+            runConfirmedAction(loadingElement, () => callback(noActionUrl, linkElement.dataset.redirectUrl));
         } else {
             linkElement.style.display = "inline";
             questionElement.remove();
@@ -1188,7 +1318,11 @@ function handlePlayerProgressionSaveAndMarkAsReadOnCompletion(playerElement) {
     ) {
         playerElement.dataset.lastPosition = currentPositionInSeconds.toString();
 
-        sendPOSTRequest(playerElement.dataset.saveUrl, { progression: currentPositionInSeconds });
+        sendPOSTRequest(playerElement.dataset.saveUrl, { progression: currentPositionInSeconds })
+            .catch(() => {
+                // A later media event will retry. Do not let a background save
+                // become an unhandled promise rejection or alter playback state.
+            });
 
         // Handle the mark as read on completion
         if (markAsReadOnCompletion >= 0 && playerElement.duration > 0) {
@@ -1396,7 +1530,11 @@ function initializeKeyboardShortcuts() {
     // Entry management
     keyboardHandler.on("m", () => handleEntryStatus("next"));
     keyboardHandler.on("M", () => handleEntryStatus("previous"));
-    keyboardHandler.on("A", markPageAsReadAction);
+    keyboardHandler.on("A", () => {
+        markPageAsReadAction()?.catch((error) => {
+            showToastNotification("", error.message || document.body.dataset.requestError);
+        });
+    });
     keyboardHandler.on("s", () => handleSaveEntryAction());
     keyboardHandler.on("d", handleFetchOriginalContentAction);
     keyboardHandler.on("f", () => handleStarAction());
@@ -1447,7 +1585,10 @@ function initializeClickHandlers(root = document) {
     // Generic confirmation handler
     onClick(":is(a, button)[data-confirm]", (event) => {
         handleConfirmationMessage(event.target, (url, redirectURL) => {
-            sendPOSTRequest(url).then((response) => {
+            return sendPOSTRequest(url, null, {
+                expectRedirect: true,
+                expectedRedirectURL: redirectURL || ""
+            }).then((response) => {
                 if (redirectURL) {
                     window.location.href = redirectURL;
                 } else if (response?.redirected && response.url) {

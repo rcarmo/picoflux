@@ -142,7 +142,11 @@ func toFTS5Query(input string) string {
 func (s *Storage) Ping() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	return s.PingContext(ctx)
+}
 
+// PingContext checks the database while observing the caller's cancellation.
+func (s *Storage) PingContext(ctx context.Context) error {
 	return s.db.PingContext(ctx)
 }
 

@@ -435,13 +435,19 @@ func (h *feverHandler) handleWriteItems(w http.ResponseWriter, r *http.Request) 
 			slog.Int64("user_id", userID),
 			slog.Int64("entry_id", entryID),
 		)
-		h.store.SetEntriesStatus(userID, []int64{entryID}, model.EntryStatusRead)
+		if err := h.store.SetEntriesStatus(userID, []int64{entryID}, model.EntryStatusRead); err != nil {
+			response.JSONServerError(w, r, err)
+			return
+		}
 	case "unread":
 		slog.Debug("[Fever] Mark entry as unread",
 			slog.Int64("user_id", userID),
 			slog.Int64("entry_id", entryID),
 		)
-		h.store.SetEntriesStatus(userID, []int64{entryID}, model.EntryStatusUnread)
+		if err := h.store.SetEntriesStatus(userID, []int64{entryID}, model.EntryStatusUnread); err != nil {
+			response.JSONServerError(w, r, err)
+			return
+		}
 	case "saved":
 		slog.Debug("[Fever] Mark entry as saved",
 			slog.Int64("user_id", userID),
@@ -492,7 +498,7 @@ before=? where ? is replaced with the Unix timestamp of the the local client’s
 func (h *feverHandler) handleWriteFeeds(w http.ResponseWriter, r *http.Request) {
 	userID := request.UserID(r)
 	feedID := request.FormInt64Value(r, "id")
-	before := time.Unix(request.FormInt64Value(r, "before"), 0)
+	before := feverMarkBefore(r)
 
 	slog.Debug("[Fever] Mark feed as read before a given date",
 		slog.Int64("user_id", userID),
@@ -532,7 +538,7 @@ func (h *feverHandler) handleWriteGroups(w http.ResponseWriter, r *http.Request)
 	}
 
 	beforeTimestamp := request.FormInt64Value(r, "before")
-	before := time.Unix(beforeTimestamp, 0)
+	before := feverMarkBefore(r)
 
 	switch {
 	case groupID == 0 && beforeTimestamp <= 0:
@@ -564,6 +570,17 @@ func (h *feverHandler) handleWriteGroups(w http.ResponseWriter, r *http.Request)
 }
 
 // parseItemIDs returns the positive IDs of a comma-separated list, skipping the other values.
+func feverMarkBefore(r *http.Request) time.Time {
+	value, err := strconv.ParseInt(r.FormValue("before"), 10, 64)
+	if err != nil || value <= 0 {
+		// Fever clients may omit the cutoff. Treat absent, zero, negative and
+		// malformed values as "all items up to now", while valid positive
+		// timestamps keep the documented cutoff semantics.
+		return time.Now()
+	}
+	return time.Unix(value, 0)
+}
+
 func parseItemIDs(list string) []int64 {
 	var itemIDs []int64
 	for value := range strings.SplitSeq(list, ",") {

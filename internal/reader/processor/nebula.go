@@ -4,6 +4,8 @@
 package processor // import "miniflux.app/v2/internal/reader/processor"
 
 import (
+	"context"
+
 	"miniflux.app/v2/internal/config"
 	"miniflux.app/v2/internal/model"
 	"miniflux.app/v2/internal/urllib"
@@ -18,5 +20,9 @@ func shouldFetchNebulaWatchTime(entry *model.Entry) bool {
 }
 
 func fetchNebulaWatchTime(websiteURL string) (int, error) {
-	return fetchWatchTime(websiteURL, `meta[property="video:duration"]`, false)
+	return fetchNebulaWatchTimeContext(context.Background(), websiteURL)
+}
+
+func fetchNebulaWatchTimeContext(ctx context.Context, websiteURL string) (int, error) {
+	return fetchWatchTimeContext(ctx, websiteURL, `meta[property="video:duration"]`, false)
 }

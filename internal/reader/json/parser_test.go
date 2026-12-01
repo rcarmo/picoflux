@@ -1110,6 +1110,31 @@ func TestParseFeedWithUTF8BOM(t *testing.T) {
 	}
 }
 
+func TestParseFeedRejectsTrailingJSONDocument(t *testing.T) {
+	data := `{"version":"https://jsonfeed.org/version/1.1","title":"First"}{"version":"https://jsonfeed.org/version/1.1","title":"Second"}`
+	if _, err := Parse("https://example.org/feed.json", bytes.NewBufferString(data)); err == nil {
+		t.Fatal("Parse should reject concatenated JSON documents")
+	}
+}
+
+func TestParseFeedRejectsMalformedTrailingData(t *testing.T) {
+	data := `{"version":"https://jsonfeed.org/version/1.1","title":"Feed"} trailing`
+	if _, err := Parse("https://example.org/feed.json", bytes.NewBufferString(data)); err == nil {
+		t.Fatal("Parse should reject malformed trailing data")
+	}
+}
+
+func TestParseFeedAllowsTrailingWhitespace(t *testing.T) {
+	data := "{\"version\":\"https://jsonfeed.org/version/1.1\",\"title\":\"Feed\"}\n\t "
+	feed, err := Parse("https://example.org/feed.json", bytes.NewBufferString(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if feed.Title != "Feed" {
+		t.Fatalf("Unexpected title %q", feed.Title)
+	}
+}
+
 func TestParseNullJSONFeed(t *testing.T) {
 	data := `null`
 	feed, err := Parse("https://example.org/feed.json", bytes.NewBufferString(data))

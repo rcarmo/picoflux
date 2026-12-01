@@ -4,6 +4,7 @@
 package storage // import "miniflux.app/v2/internal/storage"
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -15,10 +16,18 @@ import (
 
 // HasFeedIcon reports whether the specified feed already has an associated icon record.
 func (s *Storage) HasFeedIcon(feedID int64) bool {
+	exists, _ := s.HasFeedIconContext(context.Background(), feedID)
+	return exists
+}
+
+// HasFeedIconContext checks icon presence while observing cancellation.
+func (s *Storage) HasFeedIconContext(ctx context.Context, feedID int64) (bool, error) {
 	var result bool
 	query := `SELECT true FROM feed_icons WHERE feed_id=$1 LIMIT 1`
-	s.db.QueryRow(query, feedID).Scan(&result)
-	return result
+	if err := s.db.QueryRowContext(ctx, query, feedID).Scan(&result); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf(`store: unable to check feed icon: %w`, err)
+	}
+	return result, nil
 }
 
 // IconByUserAndIconID fetches a single icon by its internal identifier, scoped
@@ -107,13 +116,17 @@ func (s *Storage) IconByFeedID(userID, feedID int64) (*model.Icon, error) {
 
 // StoreFeedIcon creates or reuses an icon by hash and associates it with the given feed atomically.
 func (s *Storage) StoreFeedIcon(feedID int64, icon *model.Icon) error {
-	defer s.InvalidateReederSources(0)
-	tx, err := s.db.Begin()
+	return s.StoreFeedIconContext(context.Background(), feedID, icon)
+}
+
+// StoreFeedIconContext stores an icon while observing refresh cancellation.
+func (s *Storage) StoreFeedIconContext(ctx context.Context, feedID int64, icon *model.Icon) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf(`store: unable to start transaction: %v`, err)
 	}
 
-	err = tx.QueryRow(`SELECT id FROM icons WHERE hash=$1`, icon.Hash).Scan(&icon.ID)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM icons WHERE hash=$1`, icon.Hash).Scan(&icon.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		query := `
 			INSERT INTO icons
@@ -123,7 +136,7 @@ func (s *Storage) StoreFeedIcon(feedID int64, icon *model.Icon) error {
 			RETURNING
 				id
 		`
-		err := tx.QueryRow(
+		err := tx.QueryRowContext(ctx,
 			query,
 			icon.Hash,
 			normalizeMimeType(icon.MimeType),
@@ -139,12 +152,12 @@ func (s *Storage) StoreFeedIcon(feedID int64, icon *model.Icon) error {
 		return fmt.Errorf(`store: unable to fetch icon by hash %q: %v`, icon.Hash, err)
 	}
 
-	if _, err := tx.Exec(`DELETE FROM feed_icons WHERE feed_id=$1`, feedID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM feed_icons WHERE feed_id=$1`, feedID); err != nil {
 		tx.Rollback()
 		return fmt.Errorf(`store: unable to delete feed icon: %v`, err)
 	}
 
-	if _, err := tx.Exec(`INSERT INTO feed_icons (feed_id, icon_id) VALUES ($1, $2)`, feedID, icon.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO feed_icons (feed_id, icon_id) VALUES ($1, $2)`, feedID, icon.ID); err != nil {
 		tx.Rollback()
 		return fmt.Errorf(`store: unable to associate feed and icon: %v`, err)
 	}
@@ -152,7 +165,7 @@ func (s *Storage) StoreFeedIcon(feedID int64, icon *model.Icon) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf(`store: unable to commit transaction: %v`, err)
 	}
-
+	s.InvalidateReederSources(0)
 	return nil
 }
 
@@ -204,6 +217,9 @@ func (s *Storage) Icons(userID int64) (model.Icons, error) {
 			return nil, fmt.Errorf(`store: unable to fetch icons row: %v`, err)
 		}
 		icons = append(icons, &icon)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf(`store: unable to iterate icons: %v`, err)
 	}
 
 	return icons, nil

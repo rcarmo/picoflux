@@ -5,6 +5,7 @@ package server
 
 import (
 	"bytes"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -213,6 +214,9 @@ func TestNewHTTPServerConfiguresTimeouts(t *testing.T) {
 	if server.Handler == nil {
 		t.Error("server handler must not be nil")
 	}
+	if server.MaxHeaderBytes != maxRequestHeaderBytes {
+		t.Errorf("MaxHeaderBytes = %d, want %d", server.MaxHeaderBytes, maxRequestHeaderBytes)
+	}
 
 	for name, actual := range map[string]time.Duration{
 		"ReadTimeout":       server.ReadTimeout,
@@ -255,6 +259,54 @@ func TestCreateUnixSocketListenerPermissions(t *testing.T) {
 	if got, want := fileInfo.Mode().Perm(), os.FileMode(0660); got != want {
 		t.Errorf("Unix socket permissions = %04o, want %04o", got, want)
 	}
+}
+
+func TestRequestBodyLimits(t *testing.T) {
+	var calls int
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if _, err := io.ReadAll(r.Body); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	handler := limitRequestBodies(next)
+
+	t.Run("declared over limit", func(t *testing.T) {
+		r := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(strings.Repeat("x", int(loginRequestBodyLimit+1))))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("got %d, want 413", w.Code)
+		}
+		if calls != 0 {
+			t.Fatal("handler ran before an oversized request was rejected")
+		}
+	})
+
+	t.Run("streamed over limit", func(t *testing.T) {
+		r := httptest.NewRequest(http.MethodPost, "/login", nil)
+		r.Body = io.NopCloser(strings.NewReader(strings.Repeat("x", int(loginRequestBodyLimit+1))))
+		r.ContentLength = -1
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("got %d, want 413: %s", w.Code, w.Body)
+		}
+		if calls != 0 {
+			t.Fatal("handler ran before a streamed oversized request was rejected")
+		}
+	})
+
+	t.Run("exact login limit is allowed", func(t *testing.T) {
+		r := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(strings.Repeat("x", int(loginRequestBodyLimit))))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("got %d, want 204: %s", w.Code, w.Body)
+		}
+	})
 }
 
 func TestMiddlewareDoesNotLogQueryString(t *testing.T) {

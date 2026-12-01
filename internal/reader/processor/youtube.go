@@ -4,6 +4,7 @@
 package processor // import "miniflux.app/v2/internal/reader/processor"
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,10 +43,18 @@ func shouldFetchYouTubeWatchTimeInBulk() bool {
 }
 
 func fetchYouTubeWatchTimeForSingleEntry(websiteURL string) (int, error) {
-	return fetchWatchTime(websiteURL, `meta[itemprop="duration"]`, true)
+	return fetchYouTubeWatchTimeForSingleEntryContext(context.Background(), websiteURL)
+}
+
+func fetchYouTubeWatchTimeForSingleEntryContext(ctx context.Context, websiteURL string) (int, error) {
+	return fetchWatchTimeContext(ctx, websiteURL, `meta[itemprop="duration"]`, true)
 }
 
 func fetchYouTubeWatchTimeInBulk(entries []*model.Entry) {
+	fetchYouTubeWatchTimeInBulkContext(context.Background(), entries)
+}
+
+func fetchYouTubeWatchTimeInBulkContext(ctx context.Context, entries []*model.Entry) {
 	videosEntriesMapping := make(map[string]*model.Entry, len(entries))
 	videoIDs := make([]string, 0, len(entries))
 
@@ -67,7 +76,7 @@ func fetchYouTubeWatchTimeInBulk(entries []*model.Entry) {
 		return
 	}
 
-	watchTimeMap, err := fetchYouTubeWatchTimeFromApiInBulk(youTubeVideosAPIURL, videoIDs)
+	watchTimeMap, err := fetchYouTubeWatchTimeFromApiInBulkContext(ctx, youTubeVideosAPIURL, videoIDs)
 	if err != nil {
 		slog.Warn("Unable to fetch YouTube watch time in bulk", slog.Any("error", err))
 		return
@@ -81,6 +90,10 @@ func fetchYouTubeWatchTimeInBulk(entries []*model.Entry) {
 }
 
 func fetchYouTubeWatchTimeFromApiInBulk(apiURL string, videoIDs []string) (map[string]time.Duration, error) {
+	return fetchYouTubeWatchTimeFromApiInBulkContext(context.Background(), apiURL, videoIDs)
+}
+
+func fetchYouTubeWatchTimeFromApiInBulkContext(ctx context.Context, apiURL string, videoIDs []string) (map[string]time.Duration, error) {
 	slog.Debug("Fetching YouTube watch time in bulk", slog.Any("video_ids", videoIDs))
 
 	apiQuery := url.Values{}
@@ -90,6 +103,7 @@ func fetchYouTubeWatchTimeFromApiInBulk(apiURL string, videoIDs []string) (map[s
 	// The key goes in a header to keep it out of logged URLs, and redirects are not
 	// followed because the HTTP client forwards custom headers to the redirect target.
 	requestBuilder := fetcher.NewRequestBuilder().
+		WithContext(ctx).
 		WithHeader("X-Goog-Api-Key", config.Opts.YouTubeAPIKey()).
 		WithoutRedirects().
 		WithTimeout(config.Opts.HTTPClientTimeout()).

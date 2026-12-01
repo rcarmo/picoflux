@@ -17,17 +17,20 @@ import (
 	"github.com/PuerkitoBio/goquery"
 )
 
+const einkImageRendition = "eink-v2:"
+
 // EInkImageRelativeURL returns a signed, local URL that serves a server-side
 // e-ink adapted rendition of an image. The original URL is embedded but HMAC
 // signed with the media-proxy private key, matching the existing media proxy's
 // trust model.
 func EInkImageRelativeURL(mediaURL string) string {
-	if mediaURL == "" {
-		return ""
+	if mediaURL == "" || !shouldAdaptImageURL(mediaURL) {
+		return mediaURL
 	}
 
 	mediaURLBytes := []byte(mediaURL)
 	mac := hmac.New(sha256.New, config.Opts.MediaProxyPrivateKey())
+	mac.Write([]byte(einkImageRendition))
 	mac.Write(mediaURLBytes)
 	digest := mac.Sum(nil)
 
