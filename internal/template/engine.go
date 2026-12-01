@@ -39,6 +39,7 @@ func (e *Engine) ParseTemplates() {
 	funcMap := e.funcMap.Map()
 	templates := map[string][]string{ // this isn't a global variable so that it can be garbage-collected.
 		"about.html":               {"layout.html", "settings_menu.html"},
+		"all_entries.html":         {"item_meta.html", "layout.html", "pagination.html"},
 		"add_subscription.html":    {"feed_menu.html", "layout.html", "settings_menu.html"},
 		"api_keys.html":            {"layout.html", "settings_menu.html"},
 		"starred_entries.html":     {"item_meta.html", "layout.html", "pagination.html"},
@@ -108,6 +109,9 @@ func (e *Engine) Render(name string, data map[string]any) []byte {
 		localized.Funcs(template.FuncMap{
 			"elapsed": func(timezone string, t time.Time) string {
 				return elapsedTime(printer, timezone, t)
+			},
+			"dayGroup": func(timezone string, t time.Time) string {
+				return localizedDayGroup(printer, timezone, t)
 			},
 			"t":      printer.Printf,
 			"plural": printer.Plural,

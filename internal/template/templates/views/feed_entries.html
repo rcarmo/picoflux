@@ -38,13 +38,14 @@
             </li>
             {{ end }}
             {{ if .showOnlyUnreadEntries }}
-            <li>
-                <a class="page-link" href="{{ routePath "/feed/%d/entries/all" .feed.ID }}">{{ icon "show-all-entries" }}{{ t "menu.show_all_entries" }}</a>
-            </li>
+            <li><a class="page-link" href="{{ routePath "/feed/%d/entries/all" .feed.ID }}">{{ icon "show-all-entries" }}{{ t "menu.show_all_entries" }}</a></li>
+            <li><a class="page-link" href="{{ routePath "/feed/%d/entries/starred" .feed.ID }}">{{ icon "star" }}{{ t "menu.show_only_starred_entries" }}</a></li>
+            {{ else if .showOnlyStarredEntries }}
+            <li><a class="page-link" href="{{ routePath "/feed/%d/entries" .feed.ID }}">{{ icon "show-unread-entries" }}{{ t "menu.show_only_unread_entries" }}</a></li>
+            <li><a class="page-link" href="{{ routePath "/feed/%d/entries/all" .feed.ID }}">{{ icon "show-all-entries" }}{{ t "menu.show_all_entries" }}</a></li>
             {{ else }}
-            <li>
-                <a class="page-link" href="{{ routePath "/feed/%d/entries" .feed.ID }}">{{ icon "show-unread-entries" }}{{ t "menu.show_only_unread_entries" }}</a>
-            </li>
+            <li><a class="page-link" href="{{ routePath "/feed/%d/entries" .feed.ID }}">{{ icon "show-unread-entries" }}{{ t "menu.show_only_unread_entries" }}</a></li>
+            <li><a class="page-link" href="{{ routePath "/feed/%d/entries/starred" .feed.ID }}">{{ icon "star" }}{{ t "menu.show_only_starred_entries" }}</a></li>
             {{ end }}
             <li>
                 <button
@@ -88,6 +89,8 @@
 {{ if not .entries }}
     {{ if .showOnlyUnreadEntries }}
         <p role="alert" class="alert">{{ t "alert.no_unread_entry" }}</p>
+    {{ else if .showOnlyStarredEntries }}
+        <p role="alert" class="alert">{{ t "alert.no_starred" }}</p>
     {{ else }}
         <p role="alert" class="alert">{{ t "alert.no_feed_entry" }}</p>
     {{ end }}
@@ -108,6 +111,8 @@
                     <a
                         {{ if $.showOnlyUnreadEntries }}
                         href="{{ routePath "/unread/feed/%d/entry/%d" .Feed.ID .ID }}"
+                        {{ else if $.showOnlyStarredEntries }}
+                        href="{{ routePath "/starred/feed/%d/entry/%d" .Feed.ID .ID }}"
                         {{ else }}
                         href="{{ routePath "/feed/%d/entry/%d" .Feed.ID .ID }}"
                         {{ end }}

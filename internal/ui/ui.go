@@ -50,9 +50,12 @@ func Serve(store *storage.Storage, pool *worker.Pool) http.Handler {
 	mux.HandleFunc("GET /history/entry/{entryID}", handler.showReadEntryPage)
 	mux.HandleFunc("POST /history/flush", handler.flushHistory)
 
-	// Starred pages.
+	// All and starred pages.
+	mux.HandleFunc("GET /entries/all", handler.showAllEntriesPage)
+	mux.HandleFunc("GET /entries/all/entry/{entryID}", handler.showAllEntryPage)
 	mux.HandleFunc("GET /starred", handler.showStarredPage)
 	mux.HandleFunc("GET /starred/entry/{entryID}", handler.showStarredEntryPage)
+	mux.HandleFunc("GET /starred/feed/{feedID}/entry/{entryID}", handler.showStarredFeedEntryPage)
 
 	// Search pages.
 	mux.HandleFunc("GET /search", handler.showSearchPage)
@@ -69,6 +72,7 @@ func Serve(store *storage.Storage, pool *worker.Pool) http.Handler {
 	mux.HandleFunc("POST /feed/{feedID}/update", handler.updateFeed)
 	mux.HandleFunc("GET /feed/{feedID}/entries", handler.showFeedEntriesPage)
 	mux.HandleFunc("GET /feed/{feedID}/entries/all", handler.showFeedEntriesAllPage)
+	mux.HandleFunc("GET /feed/{feedID}/entries/starred", handler.showFeedEntriesStarredPage)
 	mux.HandleFunc("GET /feed/{feedID}/entry/{entryID}", handler.showFeedEntryPage)
 	mux.HandleFunc("GET /unread/feed/{feedID}/entry/{entryID}", handler.showUnreadFeedEntryPage)
 	mux.HandleFunc("POST /feed/{feedID}/mark-all-as-read", handler.markFeedAsRead)

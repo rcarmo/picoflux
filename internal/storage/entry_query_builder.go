@@ -24,6 +24,7 @@ type EntryQueryBuilder struct {
 	offset          int
 	fetchEnclosures bool
 	excludeContent  bool
+	contentPrefix   int
 }
 
 // WithEnclosures fetches enclosures for each entry.
@@ -37,6 +38,20 @@ func (e *EntryQueryBuilder) WithEnclosures() *EntryQueryBuilder {
 // transfer from PostgreSQL on list pages where content is not displayed.
 func (e *EntryQueryBuilder) WithoutContent() *EntryQueryBuilder {
 	e.excludeContent = true
+	e.contentPrefix = 0
+	return e
+}
+
+// WithContentPrefix selects at most n characters from the entry content.
+// SQLite substr() counts Unicode characters rather than bytes, so malformed
+// UTF-8 cannot be produced when content is truncated.
+func (e *EntryQueryBuilder) WithContentPrefix(n int) *EntryQueryBuilder {
+	e.excludeContent = false
+	if n > 0 {
+		e.contentPrefix = n
+	} else {
+		e.contentPrefix = 0
+	}
 	return e
 }
 
@@ -553,6 +568,9 @@ func (e *EntryQueryBuilder) GetEntryIDsWithCount() ([]int64, int, error) {
 func (e *EntryQueryBuilder) contentColumn() string {
 	if e.excludeContent {
 		return "'' AS content"
+	}
+	if e.contentPrefix > 0 {
+		return "substr(e.content, 1, " + strconv.Itoa(e.contentPrefix) + ")"
 	}
 	return "e.content"
 }

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"miniflux.app/v2/internal/config"
 	"miniflux.app/v2/internal/crypto"
@@ -24,6 +25,8 @@ import (
 	"miniflux.app/v2/internal/timezone"
 	"miniflux.app/v2/internal/ui/static"
 	"miniflux.app/v2/internal/urllib"
+
+	xhtml "golang.org/x/net/html"
 )
 
 type funcMap struct {
@@ -94,9 +97,14 @@ func (f *funcMap) Map() template.FuncMap {
 		"isodate": func(ts time.Time) string {
 			return ts.Format("2006-01-02 15:04:05")
 		},
-		"theme_color": model.ThemeColor,
-		"iconPath":    f.iconPath,
-		"icon":        f.iconFunc(),
+		"theme_color":    model.ThemeColor,
+		"entryExcerpt":   entryExcerpt,
+		"entryThumbnail": entryThumbnail,
+		"dayGroup": func(tz string, t time.Time) string {
+			return localizedDayGroup(locale.NewPrinter("en_US"), tz, t)
+		},
+		"iconPath": f.iconPath,
+		"icon":     f.iconFunc(),
 		"nonce": func() string {
 			return crypto.GenerateRandomStringHex(16)
 		},
@@ -174,6 +182,142 @@ func (f *funcMap) iconFunc() func(string) template.HTML {
 	return func(iconName string) template.HTML {
 		return template.HTML(prefix + iconName + suffix)
 	}
+}
+
+func entryExcerpt(htmlDocument string, n int) string {
+	if n <= 0 || htmlDocument == "" {
+		return ""
+	}
+
+	tokenizer := xhtml.NewTokenizer(strings.NewReader(htmlDocument))
+	var text strings.Builder
+	ignoredDepth := 0
+	for {
+		switch tokenType := tokenizer.Next(); tokenType {
+		case xhtml.ErrorToken:
+			return truncateExcerpt(strings.TrimSpace(text.String()), n)
+		case xhtml.StartTagToken, xhtml.SelfClosingTagToken:
+			name, _ := tokenizer.TagName()
+			switch strings.ToLower(string(name)) {
+			case "script", "style", "template", "noscript":
+				ignoredDepth++
+			case "br", "p", "div", "li", "ul", "ol", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "figure":
+				if ignoredDepth == 0 {
+					text.WriteByte(' ')
+				}
+			}
+		case xhtml.EndTagToken:
+			name, _ := tokenizer.TagName()
+			if ignoredDepth > 0 && (string(name) == "script" || string(name) == "style" || string(name) == "template" || string(name) == "noscript") {
+				ignoredDepth--
+			} else if ignoredDepth == 0 {
+				text.WriteByte(' ')
+			}
+		case xhtml.TextToken:
+			if ignoredDepth == 0 {
+				text.WriteString(string(tokenizer.Text()))
+			}
+		}
+	}
+}
+
+func truncateExcerpt(text string, n int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	runes := []rune(text)
+	if len(runes) <= n {
+		return text
+	}
+
+	prefix := runes[:n]
+	cut := len(prefix)
+	for cut > 0 && !unicode.IsSpace(prefix[cut-1]) {
+		cut--
+	}
+	if cut == 0 {
+		cut = n
+	}
+	return strings.TrimSpace(string(runes[:cut])) + "…"
+}
+
+func entryThumbnail(entry *model.Entry) string {
+	if entry == nil {
+		return ""
+	}
+	for _, enclosure := range entry.Enclosures {
+		if enclosure != nil && strings.HasPrefix(strings.ToLower(enclosure.MimeType), "image/") {
+			if thumbnailURL := usableThumbnailURL(enclosure.URL); thumbnailURL != "" {
+				return proxifyThumbnailURL(thumbnailURL, enclosure.MimeType)
+			}
+		}
+	}
+
+	tokenizer := xhtml.NewTokenizer(strings.NewReader(entry.Content))
+	for {
+		switch tokenType := tokenizer.Next(); tokenType {
+		case xhtml.ErrorToken:
+			return ""
+		case xhtml.StartTagToken, xhtml.SelfClosingTagToken:
+			name, hasAttributes := tokenizer.TagName()
+			if !strings.EqualFold(string(name), "img") || !hasAttributes {
+				continue
+			}
+
+			var source, sourceSet string
+			for {
+				key, value, more := tokenizer.TagAttr()
+				switch strings.ToLower(string(key)) {
+				case "src":
+					source = string(value)
+				case "srcset":
+					sourceSet = string(value)
+				}
+				if !more {
+					break
+				}
+			}
+			if thumbnailURL := usableThumbnailURL(source); thumbnailURL != "" {
+				return proxifyThumbnailURL(thumbnailURL, "image/*")
+			}
+			for _, candidate := range sanitizer.ParseSrcSetAttribute(sourceSet) {
+				if thumbnailURL := usableThumbnailURL(candidate.ImageURL); thumbnailURL != "" {
+					return proxifyThumbnailURL(thumbnailURL, "image/*")
+				}
+			}
+		}
+	}
+}
+
+func usableThumbnailURL(rawURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Host == "" || (!strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https")) {
+		return ""
+	}
+	return parsed.String()
+}
+
+func proxifyThumbnailURL(mediaURL, mimeType string) string {
+	if mediaproxy.ShouldProxifyURLWithMimeType(mediaURL, mimeType, config.Opts.MediaProxyMode(), config.Opts.MediaProxyResourceTypes()) {
+		return mediaproxy.ProxifyRelativeURL(mediaURL)
+	}
+	return mediaURL
+}
+
+func localizedDayGroup(printer *locale.Printer, tz string, t time.Time) string {
+	localizedTime := timezone.Convert(tz, t)
+	localizedNow := timezone.Convert(tz, time.Now())
+	localizedDate := time.Date(localizedTime.Year(), localizedTime.Month(), localizedTime.Day(), 0, 0, 0, 0, localizedTime.Location())
+	today := time.Date(localizedNow.Year(), localizedNow.Month(), localizedNow.Day(), 0, 0, 0, 0, localizedNow.Location())
+
+	switch {
+	case localizedDate.Equal(today):
+		return printer.Print("date.today")
+	case localizedDate.Equal(today.AddDate(0, 0, -1)):
+		return printer.Print("date.yesterday")
+	}
+
+	weekday := printer.Print("date.weekday." + strings.ToLower(localizedTime.Weekday().String()))
+	month := printer.Print("date.month." + strings.ToLower(localizedTime.Month().String()))
+	return printer.Printf("date.full", weekday, month, localizedTime.Day(), localizedTime.Year())
 }
 
 func csp(user *model.User, nonce string) string {
