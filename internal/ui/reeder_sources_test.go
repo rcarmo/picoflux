@@ -48,6 +48,15 @@ func TestShowReederSourcesValidatesFilterAndScope(t *testing.T) {
 	}
 }
 
+func TestParseReederSourcesFilterAcceptsHistory(t *testing.T) {
+	for _, filter := range []string{"unread", "starred", "all", "history"} {
+		got, err := parseReederSourcesFilter(filter)
+		if err != nil || got != filter {
+			t.Errorf("filter %q => %q, %v", filter, got, err)
+		}
+	}
+}
+
 func TestShowReederSourcesRendersFragment(t *testing.T) {
 	previousOptions := config.Opts
 	config.Opts = config.NewConfigOptions()
@@ -96,6 +105,17 @@ func TestShowReederSourcesRendersFragment(t *testing.T) {
 	}
 	if strings.Contains(body, "<!DOCTYPE") || strings.Contains(body, "<html") {
 		t.Errorf("endpoint rendered a full layout instead of a fragment: %s", body)
+	}
+
+	historyReq := httptest.NewRequest(http.MethodGet, "/reeder/sources?filter=history&scope=all", nil)
+	historyReq = historyReq.WithContext(context.WithValue(historyReq.Context(), request.WebSessionContextKey, session))
+	historyRes := httptest.NewRecorder()
+	(&handler{store: store, tpl: engine}).showReederSources(historyRes, historyReq)
+	if historyRes.Code != http.StatusOK {
+		t.Fatalf("history fragment status = %d; body=%s", historyRes.Code, historyRes.Body.String())
+	}
+	if !strings.Contains(historyRes.Body.String(), `data-filter="history"`) || !strings.Contains(historyRes.Body.String(), `href="/history"`) {
+		t.Errorf("history fragment lacks history marker/link: %s", historyRes.Body.String())
 	}
 }
 

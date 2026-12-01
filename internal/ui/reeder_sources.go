@@ -20,7 +20,7 @@ func parseReederSourcesFilter(raw string) (string, error) {
 		return "unread", nil
 	}
 	switch raw {
-	case "unread", "starred", "all":
+	case "unread", "starred", "all", "history":
 		return raw, nil
 	default:
 		return "", fmt.Errorf("invalid Reeder source filter %q", raw)

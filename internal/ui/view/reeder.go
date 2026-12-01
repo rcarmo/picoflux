@@ -39,6 +39,24 @@ type reederLayout struct {
 	selectedEntry int64
 }
 
+func reederTagSegment(r *http.Request) (escaped, decoded string) {
+	escapedPath := r.URL.EscapedPath()
+	if !strings.HasPrefix(escapedPath, "/tags/") {
+		return "", ""
+	}
+	rest := strings.TrimPrefix(escapedPath, "/tags/")
+	end := len(rest)
+	if index := strings.Index(rest, "/entries/"); index >= 0 && index < end {
+		end = index
+	}
+	if index := strings.Index(rest, "/entry/"); index >= 0 && index < end {
+		end = index
+	}
+	escaped = rest[:end]
+	decoded, _ = url.PathUnescape(escaped)
+	return escaped, decoded
+}
+
 func reederLayoutForRequest(r *http.Request) reederLayout {
 	path := r.URL.Path
 	layout := reederLayout{view: "article", filter: "unread", scope: "all", scopeType: "all", unreadURL: "/unread", starredURL: "/starred", allURL: "/entries/all", markAllURL: "/mark-all-as-read", searchURL: "/search"}
@@ -123,8 +141,8 @@ func reederLayoutForRequest(r *http.Request) reederLayout {
 		layout.unreadURL = ""
 		layout.starredURL = ""
 		layout.markAllURL = ""
-		parts := strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/tags/"), "/")
-		layout.allURL = "/tags/" + parts[0] + "/entries/all"
+		escaped, _ := reederTagSegment(r)
+		layout.allURL = "/tags/" + escaped + "/entries/all"
 	case strings.HasPrefix(path, "/share/"):
 		layout.filter = "all"
 		layout.unreadURL = ""
@@ -163,9 +181,8 @@ func reederLayoutForRequest(r *http.Request) reederLayout {
 				layout.listURL = layout.allURL
 			}
 		case strings.HasPrefix(path, "/tags/"):
-			escaped := r.URL.EscapedPath()
-			parts := strings.Split(strings.TrimPrefix(escaped, "/tags/"), "/")
-			layout.entryPrefix = "/tags/" + parts[0] + "/entry/"
+			escaped, _ := reederTagSegment(r)
+			layout.entryPrefix = "/tags/" + escaped + "/entry/"
 			layout.listURL = layout.allURL
 		case layout.filter == "starred":
 			layout.entryPrefix = "/starred/entry/"
@@ -237,11 +254,9 @@ func prepareReederEntryList(v *view, user *model.User, store *storage.Storage, l
 			builder.WithSearchQuery(r.URL.Query().Get("q"))
 		}
 		if strings.HasPrefix(r.URL.Path, "/tags/") {
-			parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/tags/"), "/")
-			if len(parts) > 0 {
-				if tag, err := url.PathUnescape(parts[0]); err == nil {
-					builder.WithTags(tag)
-				}
+			_, tag := reederTagSegment(r)
+			if tag != "" {
+				builder.WithTags(tag)
 			}
 		}
 		if strings.HasPrefix(r.URL.Path, "/history/") {

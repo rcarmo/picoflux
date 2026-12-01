@@ -196,6 +196,34 @@ func TestReederArticleRendersWithEmptyCompanionList(t *testing.T) {
 	}
 }
 
+func TestReederSlashTagCompanionList(t *testing.T) {
+	fixture := newReederRouteFixture(t)
+	entry := model.NewEntry()
+	entry.Hash = "slash-tag-companion"
+	entry.Title = "Slash tag companion"
+	entry.URL = "https://example.org/slash-tag"
+	entry.Content = "<p>Slash tag</p>"
+	entry.Date = time.Now()
+	entry.Tags = []string{"area/backend"}
+	if _, err := fixture.store.InsertEntryForFeed(fixture.user.ID, fixture.feed.ID, entry); err != nil {
+		t.Fatalf("insert tagged entry: %v", err)
+	}
+
+	params := map[string]string{"tagName": "area/backend", "entryID": int64String(entry.ID)}
+	page := fixture.request(t, http.MethodGet, "/tags/area%2Fbackend/entry/"+int64String(entry.ID), params)
+	fixture.h.showTagEntryPage(page.recorder, page.request)
+	if page.recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d; body=%s", page.recorder.Code, page.recorder.Body.String())
+	}
+	body := page.recorder.Body.String()
+	if !strings.Contains(body, `data-entry-id="`+int64String(entry.ID)+`"`) || strings.Contains(body, `class="rc-empty"`) {
+		t.Fatalf("slash-tag article lacks companion entry or is empty: %s", body)
+	}
+	if !strings.Contains(body, `/tags/area%2Fbackend/entry/`) {
+		t.Fatalf("slash-tag row URL lost escaped tag: %s", body)
+	}
+}
+
 func TestEntryPaginationRespectsReederListTieOrderWithoutChangingLegacyThemes(t *testing.T) {
 	routes := []struct {
 		name    string
