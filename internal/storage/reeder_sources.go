@@ -52,6 +52,31 @@ func (s *Storage) InvalidateReederSources(userID int64) {
 	s.reederSourcesMu.Unlock()
 }
 
+// ReederSourcesScopeExists performs the cheap ownership check needed before a
+// conditional sidebar response can be authorized.
+func (s *Storage) ReederSourcesScopeExists(userID int64, scopeType string, scopeID int64) (bool, error) {
+	var exists bool
+	var err error
+	switch scopeType {
+	case "category":
+		err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM categories WHERE id = $1 AND user_id = $2)`, scopeID, userID).Scan(&exists)
+	case "feed":
+		err = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM feeds WHERE id = $1 AND user_id = $2)`, scopeID, userID).Scan(&exists)
+	default:
+		return false, fmt.Errorf("store: invalid Reeder source scope type %q", scopeType)
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: unable to authorize Reeder source scope: %w", err)
+	}
+	return exists, nil
+}
+
+// ReederListValidator formats a validator with a process boot namespace and the
+// authenticated representation identity.
+func (s *Storage) ReederListValidator(version uint64, userID int64, language, filter, scope string) string {
+	return fmt.Sprintf(`reeder:%s:%d:%d:%s:%s:%s`, s.reederValidatorNonce, version, userID, language, filter, scope)
+}
+
 // ReederListVersion returns a monotonic validator token for data that can alter
 // a Reeder list. The global epoch also changes when a user-specific mutation is
 // recorded, which makes the token conservative across process-wide writes.

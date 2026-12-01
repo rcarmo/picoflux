@@ -48,6 +48,88 @@ func TestShowReederSourcesValidatesFilterAndScope(t *testing.T) {
 	}
 }
 
+func TestShowReederSourcesBindsConditionalResponsesToAuthenticatedScope(t *testing.T) {
+	fixture := newReederRouteFixture(t)
+
+	other, err := fixture.store.CreateUser(&model.UserCreationRequest{Username: "conditional-other", Password: "password"})
+	if err != nil {
+		t.Fatalf("create second user: %v", err)
+	}
+	other.Theme = "reeder"
+	if err := fixture.store.UpdateUser(other); err != nil {
+		t.Fatalf("update second user: %v", err)
+	}
+	category, err := fixture.store.FirstCategory(other.ID)
+	if err != nil {
+		t.Fatalf("second user category: %v", err)
+	}
+	otherFeed := &model.Feed{UserID: other.ID, Category: category, Title: "Confidential second-account feed", FeedURL: "https://example.org/private.xml", SiteURL: "https://example.org"}
+	if err := fixture.store.CreateFeed(otherFeed); err != nil {
+		t.Fatalf("create second user feed: %v", err)
+	}
+	otherSession := &model.WebSession{}
+	otherSession.SetUser(other)
+	first := fixture.request(t, http.MethodGet, "/reeder/sources?filter=history&scope=all", nil)
+	fixture.h.showReederSources(first.recorder, first.request)
+	if first.recorder.Code != http.StatusOK {
+		t.Fatalf("first account status = %d; body=%s", first.recorder.Code, first.recorder.Body.String())
+	}
+	firstETag := first.recorder.Header().Get("ETag")
+	if firstETag == "" {
+		t.Fatal("first account response has no ETag")
+	}
+
+	secondReq := httptest.NewRequest(http.MethodGet, "/reeder/sources?filter=history&scope=all", nil)
+	secondReq.Header.Set("If-None-Match", firstETag)
+	secondReq = secondReq.WithContext(context.WithValue(secondReq.Context(), request.WebSessionContextKey, otherSession))
+	secondRes := httptest.NewRecorder()
+	fixture.h.showReederSources(secondRes, secondReq)
+	if secondRes.Code != http.StatusOK {
+		t.Fatalf("second account conditional status = %d, want %d; body=%s", secondRes.Code, http.StatusOK, secondRes.Body.String())
+	}
+	if secondRes.Header().Get("ETag") == firstETag {
+		t.Fatalf("accounts share ETag %q", firstETag)
+	}
+	if got := secondRes.Header().Get("Vary"); !strings.Contains(got, "Cookie") || !strings.Contains(got, "Accept-Encoding") {
+		t.Fatalf("Vary = %q, want Cookie and Accept-Encoding", got)
+	}
+	if body := secondRes.Body.String(); strings.Contains(body, fixture.feed.Title) || !strings.Contains(body, otherFeed.Title) {
+		t.Fatalf("second account fragment contains wrong account data: %s", body)
+	}
+
+	foreignScopeReq := httptest.NewRequest(http.MethodGet, "/reeder/sources?filter=history&scope=feed:"+formatID(fixture.feed.ID), nil)
+	foreignScopeReq.Header.Set("If-None-Match", firstETag)
+	foreignScopeReq = foreignScopeReq.WithContext(context.WithValue(foreignScopeReq.Context(), request.WebSessionContextKey, otherSession))
+	foreignScopeRes := httptest.NewRecorder()
+	fixture.h.showReederSources(foreignScopeRes, foreignScopeReq)
+	if foreignScopeRes.Code != http.StatusNotFound {
+		t.Fatalf("foreign conditional scope status = %d, want %d; body=%s", foreignScopeRes.Code, http.StatusNotFound, foreignScopeRes.Body.String())
+	}
+}
+
+func TestReederListAndSourceValidatorsShareRequestStartVersion(t *testing.T) {
+	fixture := newReederRouteFixture(t)
+	const startVersion uint64 = 123456
+
+	list := fixture.request(t, http.MethodGet, "/entries/all", nil)
+	list.request = list.request.WithContext(context.WithValue(list.request.Context(), request.ReederListVersionContextKey, startVersion))
+	fixture.h.showAllEntriesPage(list.recorder, list.request)
+	if list.recorder.Code != http.StatusOK {
+		t.Fatalf("list status = %d; body=%s", list.recorder.Code, list.recorder.Body.String())
+	}
+	token := fixture.store.ReederListValidator(startVersion, fixture.user.ID, fixture.user.Language, "all", "all")
+	if body := list.recorder.Body.String(); !strings.Contains(body, `data-list-validator="`+token+`"`) {
+		t.Fatalf("list did not use request-start validator %q", token)
+	}
+
+	source := fixture.request(t, http.MethodGet, "/reeder/sources?filter=all&scope=all", nil)
+	source.request = source.request.WithContext(context.WithValue(source.request.Context(), request.ReederListVersionContextKey, startVersion))
+	fixture.h.showReederSources(source.recorder, source.request)
+	if got, want := source.recorder.Header().Get("ETag"), `"`+token+`"`; got != want {
+		t.Fatalf("source ETag = %q, want %q", got, want)
+	}
+}
+
 func TestReederHistoryBadgeExcludesHiddenUnreadEntries(t *testing.T) {
 	fixture := newReederRouteFixture(t)
 	fixture.feed.HideGlobally = true
@@ -140,8 +222,8 @@ func TestShowReederSourcesRendersFragment(t *testing.T) {
 		t.Errorf("history fragment lacks history marker/link: %s", historyRes.Body.String())
 	}
 	etag := historyRes.Header().Get("ETag")
-	if got := historyRes.Header().Get("Vary"); got != "Accept-Encoding" {
-		t.Fatalf("fragment Vary = %q, want Accept-Encoding", got)
+	if got := historyRes.Header().Get("Vary"); got != "Cookie, Accept-Encoding" {
+		t.Fatalf("fragment Vary = %q, want Cookie, Accept-Encoding", got)
 	}
 	if etag == "" {
 		t.Fatal("history fragment is missing ETag")
@@ -155,7 +237,7 @@ func TestShowReederSourcesRendersFragment(t *testing.T) {
 	if conditionalRes.Code != http.StatusNotModified || conditionalRes.Body.Len() != 0 {
 		t.Errorf("conditional fragment = %d body %d, want 304 empty", conditionalRes.Code, conditionalRes.Body.Len())
 	}
-	if conditionalRes.Header().Get("Vary") != "Accept-Encoding" {
+	if conditionalRes.Header().Get("Vary") != "Cookie, Accept-Encoding" {
 		t.Errorf("304 Vary = %q", conditionalRes.Header().Get("Vary"))
 	}
 }

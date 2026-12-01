@@ -84,17 +84,34 @@ func (h *handler) showReederSources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	etag := fmt.Sprintf(`"reeder:%d:%s:%s:%s"`, h.store.ReederListVersion(), request.WebSession(r).Language(), filter, scope)
+	userID := request.UserID(r)
+	if scopeType != "all" {
+		owned, err := h.store.ReederSourcesScopeExists(userID, scopeType, scopeID)
+		if err != nil {
+			response.HTMLServerError(w, r, err)
+			return
+		}
+		if !owned {
+			response.HTMLNotFound(w, r)
+			return
+		}
+	}
+
+	version, present := request.ReederListVersion(r)
+	if !present {
+		version = h.store.ReederListVersion()
+	}
+	etag := `"` + h.store.ReederListValidator(version, userID, request.WebSession(r).Language(), filter, scope) + `"`
 	builder := response.NewBuilder(w, r).
 		WithHeader("ETag", etag).
 		WithHeader("Cache-Control", "private, no-cache, must-revalidate").
-		WithHeader("Vary", "Accept-Encoding")
+		WithHeader("Vary", "Cookie, Accept-Encoding")
 	if response.IfNoneMatch(r.Header.Get("If-None-Match"), etag) {
 		builder.WithStatus(http.StatusNotModified).Write()
 		return
 	}
 
-	sources, err := h.store.ReederSources(request.UserID(r))
+	sources, err := h.store.ReederSources(userID)
 	if err != nil {
 		response.HTMLServerError(w, r, err)
 		return

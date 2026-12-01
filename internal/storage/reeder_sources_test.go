@@ -126,6 +126,14 @@ func TestReederSourcesCountsAndHierarchy(t *testing.T) {
 	}
 }
 
+func TestReederListValidatorHasBootNamespace(t *testing.T) {
+	first := NewStorage(nil)
+	second := NewStorage(nil)
+	if first.ReederListValidator(0, 7, "en_US", "all", "all") == second.ReederListValidator(0, 7, "en_US", "all", "all") {
+		t.Fatal("separate Storage instances reused a validator")
+	}
+}
+
 func TestReederSourcesCachePublicationIsBounded(t *testing.T) {
 	store := NewStorage(nil)
 	store.reederSourcesMu.Lock()

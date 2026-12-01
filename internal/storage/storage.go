@@ -5,7 +5,9 @@ package storage // import "miniflux.app/v2/internal/storage"
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -21,6 +23,7 @@ type Storage struct {
 	reederSourcesCache    map[int64]reederSourcesCacheEntry
 	reederSourcesVersions map[int64]uint64
 	reederSourcesEpoch    uint64
+	reederValidatorNonce  string
 }
 
 // NewStorage returns a new Storage.
@@ -30,7 +33,16 @@ func NewStorage(db *sql.DB) *Storage {
 		reederSourcesCache:    make(map[int64]reederSourcesCacheEntry),
 		reederSourcesVersions: make(map[int64]uint64),
 		reederSourcesEpoch:    uint64(time.Now().UnixNano()),
+		reederValidatorNonce:  newReederValidatorNonce(),
 	}
+}
+
+func newReederValidatorNonce() string {
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		panic("storage: unable to initialize Reeder validator nonce: " + err.Error())
+	}
+	return hex.EncodeToString(nonce[:])
 }
 
 // DatabaseVersion returns the version of the database which is in use.

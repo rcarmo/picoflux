@@ -22,6 +22,7 @@ const (
 	WebSessionContextKey
 	ClientIPContextKey
 	GoogleReaderTokenKey
+	ReederListVersionContextKey
 )
 
 // WebSession returns the current web session from the request context, if present.
@@ -37,6 +38,15 @@ func WebSession(r *http.Request) *model.WebSession {
 // GoogleReaderToken returns the Google Reader token from the request context, if present.
 func GoogleReaderToken(r *http.Request) string {
 	return getContextStringValue(r, GoogleReaderTokenKey)
+}
+
+// ReederListVersion returns the list epoch captured before a request's data lookups.
+func ReederListVersion(r *http.Request) (uint64, bool) {
+	if v := r.Context().Value(ReederListVersionContextKey); v != nil {
+		value, valid := v.(uint64)
+		return value, valid
+	}
+	return 0, false
 }
 
 // IsAdminUser reports whether the logged-in user is an administrator.

@@ -47,6 +47,7 @@ func (m *webSessionMiddleware) handle(next http.Handler) http.Handler {
 		}
 
 		ctx := context.WithValue(r.Context(), request.WebSessionContextKey, session)
+		ctx = context.WithValue(ctx, request.ReederListVersionContextKey, m.store.ReederListVersion())
 		r = r.WithContext(ctx)
 
 		if !request.IsAuthenticated(r) && !isPublicRoute(r) {
