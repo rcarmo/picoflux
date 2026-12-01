@@ -30,6 +30,8 @@ func (f ReederFeed) Count(filter string) int {
 		return f.Starred
 	case "all":
 		return f.Total
+	case "history":
+		return f.Total - f.Unread
 	default:
 		return f.Unread
 	}
@@ -52,6 +54,8 @@ func (c ReederCategory) Count(filter string) int {
 		return c.Starred
 	case "all":
 		return c.Total
+	case "history":
+		return c.Total - c.Unread
 	default:
 		return c.Unread
 	}
@@ -77,6 +81,8 @@ func (s ReederSources) Count(filter string) int {
 		return s.Starred
 	case "all":
 		return s.Total
+	case "history":
+		return s.Total - s.Unread
 	default:
 		return s.Unread
 	}

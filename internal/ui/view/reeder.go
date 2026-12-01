@@ -96,7 +96,11 @@ func reederLayoutForRequest(r *http.Request) reederLayout {
 		layout.filter = "unread"
 	case strings.HasPrefix(path, "/starred") || strings.HasSuffix(path, "/entries/starred"):
 		layout.filter = "starred"
-	case path == "/entries/all" || strings.HasPrefix(path, "/entries/all/entry/") || strings.HasSuffix(path, "/entries/all") || strings.HasSuffix(path, "/entry/"+r.PathValue("entryID")) && layout.scopeType != "all" || path == "/history":
+	case path == "/history" || strings.HasPrefix(path, "/history/entry/"):
+		layout.filter = "history"
+		layout.listURL = "/history"
+		layout.markAllURL = ""
+	case path == "/entries/all" || strings.HasPrefix(path, "/entries/all/entry/") || strings.HasSuffix(path, "/entries/all") || strings.HasSuffix(path, "/entry/"+r.PathValue("entryID")) && layout.scopeType != "all":
 		layout.filter = "all"
 	case path == "/search" || strings.HasPrefix(path, "/search/entry/"):
 		layout.filter = "all"
@@ -121,6 +125,12 @@ func reederLayoutForRequest(r *http.Request) reederLayout {
 		layout.markAllURL = ""
 		parts := strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/tags/"), "/")
 		layout.allURL = "/tags/" + parts[0] + "/entries/all"
+	case strings.HasPrefix(path, "/share/"):
+		layout.filter = "all"
+		layout.unreadURL = ""
+		layout.starredURL = ""
+		layout.markAllURL = ""
+		layout.listURL = ""
 	}
 
 	switch layout.scopeType {
@@ -168,6 +178,8 @@ func reederLayoutForRequest(r *http.Request) reederLayout {
 
 	if layout.listURL == "" {
 		switch layout.filter {
+		case "history":
+			layout.listURL = "/history"
 		case "starred":
 			layout.listURL = layout.starredURL
 		case "all":
@@ -213,6 +225,8 @@ func prepareReederEntryList(v *view, user *model.User, store *storage.Storage, l
 		switch layout.filter {
 		case "starred":
 			builder.WithStarred(true)
+		case "history":
+			builder.WithStatuses(model.EntryStatusRead)
 		case "unread":
 			builder.WithStatusOrEntryID(model.EntryStatusUnread, layout.selectedEntry)
 			if layout.scopeType == "all" {
@@ -296,6 +310,7 @@ func NewWithStore(tpl *uiTemplate.Engine, r *http.Request, store *storage.Storag
 	if v.params["theme"] != "reeder" || store == nil {
 		return v
 	}
+	v.params["entries"] = model.Entries{}
 
 	sources, err := store.ReederSources(request.UserID(r))
 	if err == nil {

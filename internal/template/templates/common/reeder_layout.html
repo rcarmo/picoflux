@@ -2,14 +2,14 @@
 <div class="rc-pane-content rc-list-pane" data-pane-content="list">
     <header class="rc-top">
         <a class="rc-btn rc-back" href="{{ routePath "/sources" }}" aria-label="{{ t "menu.feeds" }}">{{ icon "chevron-left" }}</a>
-        <span class="rc-top-title">{{ if eq .reederFilter "starred" }}{{ t "menu.starred" }}{{ else if eq .reederFilter "all" }}{{ t "page.all_entries.title" }}{{ else }}{{ t "menu.unread" }}{{ end }}</span>
+        <span class="rc-top-title">{{ if eq .reederFilter "starred" }}{{ t "menu.starred" }}{{ else if eq .reederFilter "history" }}{{ t "menu.history" }}{{ else if eq .reederFilter "all" }}{{ t "page.all_entries.title" }}{{ else }}{{ t "menu.unread" }}{{ end }}</span>
         <span class="rc-spacer"></span>
         <button class="rc-btn" type="button" data-reeder-list-settings aria-label="{{ t "menu.settings" }}">{{ icon "more" }}</button>
     </header>
     <div class="rc-scroll">
         <header class="rc-large-title">
-            <h1>{{ if .feed }}{{ .feed.Title }}{{ else if .category }}{{ .category.Title }}{{ else if eq .reederFilter "starred" }}{{ t "menu.starred" }}{{ else if eq .reederFilter "all" }}{{ t "page.all_entries.title" }}{{ else }}{{ t "menu.unread" }}{{ end }}</h1>
-            <p>{{ if .total }}{{ .total }}{{ else if .countUnread }}{{ .countUnread }}{{ else }}{{ len .entries }}{{ end }} {{ if eq .reederFilter "unread" }}{{ t "menu.unread" }}{{ else if eq .reederFilter "starred" }}{{ t "menu.starred" }}{{ else }}{{ t "page.all_entries.title" }}{{ end }}</p>
+            <h1>{{ if .feed }}{{ .feed.Title }}{{ else if .category }}{{ .category.Title }}{{ else if eq .reederFilter "starred" }}{{ t "menu.starred" }}{{ else if eq .reederFilter "history" }}{{ t "menu.history" }}{{ else if eq .reederFilter "all" }}{{ t "page.all_entries.title" }}{{ else }}{{ t "menu.unread" }}{{ end }}</h1>
+            <p>{{ if .total }}{{ .total }}{{ else if .countUnread }}{{ .countUnread }}{{ else if .entries }}{{ len .entries }}{{ else }}0{{ end }} {{ if eq .reederFilter "unread" }}{{ t "menu.unread" }}{{ else if eq .reederFilter "starred" }}{{ t "menu.starred" }}{{ else if eq .reederFilter "history" }}{{ t "menu.history" }}{{ else }}{{ t "page.all_entries.title" }}{{ end }}</p>
         </header>
         {{ if .entries }}
         <div class="rc-pull-content">

@@ -169,6 +169,29 @@ test.describe("audit regressions", () => {
     await expect.poll(() => listScroll.evaluate(el => el.scrollTop)).toBeCloseTo(target, 0);
   });
 
+  test("history article renders from a hidden feed with no unread entries", async ({ page }) => {
+    const feedURL = await setup(page);
+    const ids = await page.locator(".rc-row").evaluateAll(rows => rows.map(row => Number((row as HTMLElement).dataset.entryId)).filter(Boolean));
+    const statusResponse = await page.request.post("/entry/status", {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{entry_ids:ids, status:"read"}});
+    expect(statusResponse.ok()).toBeTruthy();
+    const feedID = feedURL.match(/\/feed\/(\d+)/)?.[1];
+    expect(feedID).toBeTruthy();
+    await page.goto(`/feed/${feedID}/edit`);
+    await page.locator("input[name=hide_globally]").check();
+    const form = page.locator("form[action$='/feed/" + feedID + "/update']");
+    await Promise.all([page.waitForURL(/\/feed\/\d+\/entries/), form.locator("button[type=submit]").first().click()]);
+    await page.goto("/history");
+    const historyLink = page.locator(".rc-row-inner").first();
+    await expect(historyLink).toBeVisible();
+    const href = await historyLink.getAttribute("href");
+    expect(href).toMatch(/^\/history\/entry\//);
+    const response = await page.goto(href!);
+    expect(response?.status()).toBe(200);
+    await expect(page.locator(".rc-doc")).toBeVisible();
+    await expect(page.locator("[data-pane=list] .rc-row.selected")).toHaveCount(1);
+    await expect(page.locator("[data-pane=list] .rc-top-title")).toHaveText("History");
+  });
+
   test("Reeder article neighbours follow tied list order", async ({ page }) => {
     await login(page);
     await setTheme(page);

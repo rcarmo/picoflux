@@ -135,6 +135,67 @@ func TestReederStarredFeedEntryUsesStarredPagination(t *testing.T) {
 	}
 }
 
+func TestReederArticleRendersWithEmptyCompanionList(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		path      string
+		run       func(*reederRouteFixture, *httptest.ResponseRecorder, *http.Request)
+		params    func(*reederRouteFixture) map[string]string
+		prep      func(*testing.T, *reederRouteFixture)
+		wantEmpty bool
+	}{
+		{"history hidden feed with zero unread", "/history/entry/", func(f *reederRouteFixture, w *httptest.ResponseRecorder, r *http.Request) {
+			f.h.showReadEntryPage(w, r)
+		}, func(f *reederRouteFixture) map[string]string {
+			return map[string]string{"entryID": int64String(f.entries[0].ID)}
+		}, func(t *testing.T, f *reederRouteFixture) {
+			ids := entryIDs(f.entries)
+			if err := f.store.SetEntriesStatus(f.user.ID, ids, model.EntryStatusRead); err != nil {
+				t.Fatalf("mark all read: %v", err)
+			}
+			f.feed.HideGlobally = true
+			if err := f.store.UpdateFeed(f.feed); err != nil {
+				t.Fatalf("hide feed: %v", err)
+			}
+		}, false},
+		{"unstarred entry with zero unread", "/starred/entry/", func(f *reederRouteFixture, w *httptest.ResponseRecorder, r *http.Request) {
+			f.h.showStarredEntryPage(w, r)
+		}, func(f *reederRouteFixture) map[string]string {
+			return map[string]string{"entryID": int64String(f.entries[0].ID)}
+		}, func(t *testing.T, f *reederRouteFixture) {
+			ids := entryIDs(f.entries)
+			if err := f.store.SetEntriesStatus(f.user.ID, ids, model.EntryStatusRead); err != nil {
+				t.Fatalf("mark all read: %v", err)
+			}
+			if err := f.store.SetEntriesStarredState(f.user.ID, ids, false); err != nil {
+				t.Fatalf("unstar all: %v", err)
+			}
+		}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newReederRouteFixture(t)
+			test.prep(t, fixture)
+			id := fixture.entries[0].ID
+			page := fixture.request(t, http.MethodGet, test.path+int64String(id), test.params(fixture))
+			var panicValue any
+			func() {
+				defer func() { panicValue = recover() }()
+				test.run(fixture, page.recorder, page.request)
+			}()
+			if panicValue != nil {
+				t.Fatalf("render panicked for empty companion list: %v", panicValue)
+			}
+			if page.recorder.Code != http.StatusOK {
+				t.Fatalf("status = %d; body=%s", page.recorder.Code, page.recorder.Body.String())
+			}
+			body := page.recorder.Body.String()
+			if !strings.Contains(body, `class="rc-doc"`) || strings.Contains(body, `class="rc-empty"`) != test.wantEmpty {
+				t.Fatalf("article/list panes not rendered safely (empty=%v): %s", test.wantEmpty, body)
+			}
+		})
+	}
+}
+
 func TestEntryPaginationRespectsReederListTieOrderWithoutChangingLegacyThemes(t *testing.T) {
 	routes := []struct {
 		name    string
