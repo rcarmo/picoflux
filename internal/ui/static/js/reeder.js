@@ -548,12 +548,15 @@
                 const fromEdge = event.clientX - root.getBoundingClientRect().left < 20;
                 gesture = {x:event.clientX,y:event.clientY,fromEdge,dx:0,moved:false,pointerId:event.pointerId};
                 longPress = setTimeout(() => { if (gesture && !gesture.moved) { gesture.menu = true; haptic(); showRowMenu(row,{x:event.clientX,y:event.clientY}); } }, 450);
-                try { row.setPointerCapture(event.pointerId); } catch (_) {}
             });
             row.addEventListener("pointermove", event => {
                 if (!gesture || gesture.pointerId !== event.pointerId || gesture.menu) return;
                 const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
-                if (!gesture.moved && Math.max(Math.abs(dx),Math.abs(dy)) > 8) { gesture.moved = true; clearTimeout(longPress); }
+                if (!gesture.moved && Math.max(Math.abs(dx),Math.abs(dy)) > 8) {
+                    gesture.moved = true;
+                    clearTimeout(longPress);
+                    try { row.setPointerCapture(event.pointerId); } catch (_) {}
+                }
                 if (gesture.fromEdge || Math.abs(dy) > Math.abs(dx)) return;
                 event.preventDefault(); gesture.dx = dx;
                 const side = dx > 0 ? "left" : "right"; const background = row.querySelector(`.rc-swipe.${side}`);

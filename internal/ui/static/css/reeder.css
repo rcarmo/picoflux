@@ -1326,6 +1326,16 @@ body:has(> .rc) {
     color: var(--rc-title);
     text-decoration: none;
 }
+.rc-row-inner::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+}
+.rc-row-inner > * {
+    position: relative;
+    z-index: 1;
+}
 .rc-row-inner:hover, .rc-row-inner:focus-visible { background: var(--rc-pressed); }
 .rc-row.selected .rc-row-inner { background: var(--rc-selected); }
 .rc-row.read .rc-row-title, .rc-row.read .rc-row-excerpt, .rc-row.read .rc-row-src { opacity: 1; color: var(--rc-read-title); }

@@ -88,6 +88,35 @@ async function articleURL(page: Page, listURL = "/entries/all") {
 }
 
 test.describe("audit regressions", () => {
+  test("whole row opens article from padding, excerpt and thumbnail", async ({ page }) => {
+    const feedURL = await setup(page);
+    const feedID = feedURL.match(/\/feed\/(\d+)/)?.[1];
+    expect(feedID).toBeTruthy();
+    await page.goto(`/feed/${feedID}/entries/all`);
+    const row = page.locator(".rc-row:has(.rc-thumb)").first();
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeVisible();
+    const targets = ["padding", "excerpt", "thumbnail"];
+    for (const target of targets) {
+      const href = await row.locator(".rc-row-inner").getAttribute("href");
+      expect(href).toBeTruthy();
+      if (target === "padding") {
+        const box = await row.boundingBox();
+        if (!box) throw new Error("row missing");
+        if (test.info().project.use.hasTouch) await page.touchscreen.tap(box.x + 12, box.y + 8);
+        else await page.mouse.click(box.x + 12, box.y + 8);
+      } else {
+        const point = row.locator(target === "excerpt" ? ".rc-row-excerpt" : ".rc-thumb");
+        if (test.info().project.use.hasTouch) await point.tap();
+        else await point.click();
+      }
+      await expect(page).toHaveURL(new RegExp(`${href}$`));
+      await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+      await page.goBack();
+      await expect(page.locator(".rc")).toHaveAttribute("data-view", "list");
+    }
+  });
+
   test("short article pull direction chooses neighbour from signed touch", async ({ page }) => {
     test.skip(!test.info().project.use.hasTouch, "real touch requires a touch project");
     const feedURL = await setup(page);
