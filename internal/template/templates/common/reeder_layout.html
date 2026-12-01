@@ -16,6 +16,7 @@
             {{ $lastDay := "" }}
             {{ range .entries }}
                 {{ $entry := . }}
+                {{ $preview := reederEntryPreview $entry 140 }}
                 {{ $day := dayGroup $.user.Timezone .Date }}
                 {{ if ne $day $lastDay }}<h2 class="rc-day">{{ $day }}</h2>{{ $lastDay = $day }}{{ end }}
                 <article class="rc-row{{ if eq $.reederSelectedEntryID .ID }} selected{{ end }}{{ if eq .Status "read" }} read{{ end }}" data-entry-id="{{ .ID }}" data-original-url="{{ .URL | untrustedURL }}">
@@ -23,8 +24,8 @@
                         {{ if ne .Feed.Icon.IconID 0 }}<img class="rc-fav" src="{{ routePath "/feed-icon/%s" .Feed.Icon.ExternalIconID }}" width="20" height="20" loading="lazy" alt="">{{ else }}<span class="rc-fav rc-fav-fallback" aria-hidden="true">{{ firstRune .Feed.Title }}</span>{{ end }}
                         <span class="rc-row-meta"><span class="rc-row-src">{{ .Feed.Title }}</span><span class="rc-row-time">{{ if .Starred }}★ {{ end }}<time datetime="{{ isodate .Date }}">{{ entryListTime $.user.Timezone .Date }}</time></span></span>
                         <h2 class="rc-row-title">{{ .Title }}</h2>
-                        <span class="rc-row-excerpt">{{ entryExcerpt .Content 140 }}</span>
-                        {{ with entryThumbnail $entry }}<img class="rc-thumb" src="{{ . }}" width="72" height="72" loading="lazy" alt="{{ entryThumbnailAlt $entry }}">{{ end }}
+                        <span class="rc-row-excerpt">{{ $preview.Excerpt }}</span>
+                        {{ with $preview.Thumbnail }}<img class="rc-thumb" src="{{ . }}" width="72" height="72" loading="lazy" alt="{{ $preview.ThumbnailAlt }}">{{ end }}
                     </a>
                 </article>
             {{ end }}
@@ -70,8 +71,8 @@
                 <h1>{{ .entry.Title }}</h1>
                 <p class="byline">{{ if .entry.Author }}{{ .entry.Author }} · {{ end }}<a href="{{ routePath "/feed/%d/entries" .entry.Feed.ID }}">{{ .entry.Feed.Title }}</a></p>
             </header>
-            {{ $heroEntry := .entry }}{{ with entryThumbnail $heroEntry }}<img tabindex="0" role="button" aria-label="Enlarge image" class="rc-hero" src="{{ . }}" loading="lazy" alt="{{ entryThumbnailAlt $heroEntry }}">{{ end }}
-            <div class="body" dir="auto" {{ with or .entry.Language .entry.Feed.Language }}lang="{{ . }}"{{ end }}>{{ safeHTML (proxyFilter (entryContentWithoutHero .entry)) }}</div>
+            {{ $article := reederArticle .entry }}{{ with $article.Thumbnail }}<img tabindex="0" role="button" aria-label="Enlarge image" class="rc-hero" src="{{ . }}" loading="lazy" alt="{{ $article.ThumbnailAlt }}">{{ end }}
+            <div class="body" dir="auto" {{ with or .entry.Language .entry.Feed.Language }}lang="{{ . }}"{{ end }}>{{ safeHTML (proxyFilter $article.Body) }}</div>
             {{ if .entry.Enclosures }}
             <details class="entry-enclosures"><summary>{{ t "page.entry.attachments" }} ({{ len .entry.Enclosures }})</summary>{{ range .entry.Enclosures }}{{ if ne .URL "" }}<div class="entry-enclosure"><a href="{{ .URL | untrustedURL }}">{{ .URL }}</a></div>{{ end }}{{ end }}</details>
             {{ end }}

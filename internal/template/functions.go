@@ -113,6 +113,8 @@ func (f *funcMap) Map() template.FuncMap {
 		"entryThumbnail":          entryThumbnail,
 		"entryThumbnailAlt":       entryThumbnailAlt,
 		"entryContentWithoutHero": entryContentWithoutHero,
+		"reederEntryPreview":      reederEntryPreview,
+		"reederArticle":           reederArticle,
 		"dayGroup": func(tz string, t time.Time) string {
 			return localizedDayGroup(locale.NewPrinter("en_US"), tz, t)
 		},
@@ -251,6 +253,134 @@ func truncateExcerpt(text string, n int) string {
 	return strings.TrimSpace(string(runes[:cut])) + "…"
 }
 
+type reederPreview struct {
+	Excerpt      string
+	Thumbnail    string
+	ThumbnailAlt string
+}
+
+func reederEntryPreview(entry *model.Entry, excerptLength int) reederPreview {
+	preview := reederPreview{}
+	if entry == nil {
+		return preview
+	}
+	preferredURL := ""
+	preferredMime := ""
+	for _, enclosure := range entry.Enclosures {
+		if enclosure == nil || !strings.HasPrefix(strings.ToLower(enclosure.MimeType), "image/") {
+			continue
+		}
+		if preferredURL = usableThumbnailURL(enclosure.URL); preferredURL != "" {
+			preferredMime = enclosure.MimeType
+			break
+		}
+	}
+
+	var text strings.Builder
+	text.Grow(min(len(entry.Content), excerptLength*4))
+	ignoredDepth := 0
+	firstImageURL, firstImageAlt := "", ""
+	preferredAlt := ""
+	tokenizer := xhtml.NewTokenizer(strings.NewReader(entry.Content))
+	for {
+		tokenType := tokenizer.Next()
+		switch tokenType {
+		case xhtml.ErrorToken:
+			preview.Excerpt = truncateExcerpt(strings.TrimSpace(text.String()), excerptLength)
+			chosenURL := firstImageURL
+			alt := firstImageAlt
+			mime := "image/*"
+			if preferredURL != "" {
+				chosenURL, alt, mime = preferredURL, preferredAlt, preferredMime
+			}
+			preview.Thumbnail = proxifyThumbnailURL(chosenURL, mime)
+			preview.ThumbnailAlt = alt
+			return preview
+		case xhtml.StartTagToken, xhtml.SelfClosingTagToken:
+			nameBytes, _ := tokenizer.TagName()
+			name := string(nameBytes)
+			switch name {
+			case "script", "style", "template", "noscript":
+				ignoredDepth++
+			case "br", "p", "div", "li", "ul", "ol", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "figure":
+				if ignoredDepth == 0 {
+					text.WriteByte(' ')
+				}
+			case "img":
+				alt, candidate := "", ""
+				for {
+					key, value, more := tokenizer.TagAttr()
+					switch string(key) {
+					case "alt":
+						alt = string(value)
+					case "src":
+						candidate = usableThumbnailURL(string(value))
+					case "srcset":
+						if candidate == "" {
+							for _, source := range sanitizer.ParseSrcSetAttribute(string(value)) {
+								if candidate = usableThumbnailURL(source.ImageURL); candidate != "" {
+									break
+								}
+							}
+						}
+					}
+					if !more {
+						break
+					}
+				}
+				if firstImageURL == "" && candidate != "" {
+					firstImageURL, firstImageAlt = candidate, alt
+				}
+				if candidate == preferredURL && preferredAlt == "" {
+					preferredAlt = alt
+				}
+			}
+		case xhtml.EndTagToken:
+			nameBytes, _ := tokenizer.TagName()
+			name := string(nameBytes)
+			if ignoredDepth > 0 && (name == "script" || name == "style" || name == "template" || name == "noscript") {
+				ignoredDepth--
+			} else if ignoredDepth == 0 {
+				text.WriteByte(' ')
+			}
+		case xhtml.TextToken:
+			if ignoredDepth == 0 && text.Len() < excerptLength*8 {
+				text.Write(tokenizer.Text())
+			}
+		}
+	}
+}
+
+type reederArticleView struct {
+	Thumbnail    string
+	ThumbnailAlt string
+	Body         string
+}
+
+func reederArticle(entry *model.Entry) reederArticleView {
+	article := reederArticleView{}
+	if entry == nil {
+		return article
+	}
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(entry.Content))
+	if err != nil {
+		article.Body = entry.Content
+		return article
+	}
+	selection := selectEntryThumbnailFromDocument(entry, doc)
+	article.Thumbnail = proxifyThumbnailURL(selection.URL, selection.MimeType)
+	article.ThumbnailAlt = selection.Alt
+	if selection.ImageIndex >= 0 {
+		doc.Find("img").Eq(selection.ImageIndex).Remove()
+	}
+	if body, err := doc.FindMatcher(goquery.Single("body")).Html(); err == nil {
+		article.Body = body
+	} else {
+		article.Body = entry.Content
+	}
+	return article
+}
+
 type entryThumbnailSelection struct {
 	URL        string
 	MimeType   string
@@ -260,12 +390,15 @@ type entryThumbnailSelection struct {
 }
 
 func selectEntryThumbnail(entry *model.Entry) entryThumbnailSelection {
-	selection := entryThumbnailSelection{ImageIndex: -1}
 	if entry == nil {
-		return selection
+		return entryThumbnailSelection{ImageIndex: -1}
 	}
-
 	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(entry.Content))
+	return selectEntryThumbnailFromDocument(entry, doc)
+}
+
+func selectEntryThumbnailFromDocument(entry *model.Entry, doc *goquery.Document) entryThumbnailSelection {
+	selection := entryThumbnailSelection{ImageIndex: -1}
 	for _, enclosure := range entry.Enclosures {
 		if enclosure == nil || !strings.HasPrefix(strings.ToLower(enclosure.MimeType), "image/") {
 			continue
