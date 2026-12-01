@@ -1154,7 +1154,24 @@
     }
     function selectedRow() { return document.querySelector(".rc-row.selected"); }
     function selectRow(row) { if (!row) return; rows().forEach(r => r.classList.remove("selected")); row.classList.add("selected"); row.scrollIntoView({block:"nearest"}); }
-    function currentEntryAction(action) { const row=selectedRow()||document.querySelector(".rc-row"); if(row) action==="read"?toggleRead(row):action==="star"?toggleStar(row):saveLater(row); }
+    function articleEntryAction(action) {
+        const forms = [...document.querySelectorAll("[data-pane=article] form[data-reeder-action]")];
+        const form = forms.find(candidate => {
+            const path = routePathForURL(candidate.action);
+            if (action === "read") return path === "/entry/status";
+            if (action === "star") return path.startsWith("/entry/star/");
+            return path.startsWith("/entry/save/");
+        });
+        const button = form?.querySelector("button[type=submit]");
+        if (!form || !button || button.disabled) return false;
+        form.requestSubmit(button);
+        return true;
+    }
+    function currentEntryAction(action) {
+        if (root.dataset.view === "article") { articleEntryAction(action); return; }
+        const row = selectedRow() || document.querySelector(".rc-row");
+        if (row) action === "read" ? toggleRead(row) : action === "star" ? toggleStar(row) : saveLater(row);
+    }
     function moveSource(delta) { const sources=[...document.querySelectorAll(".rc-source-list .rc-src")],index=sources.findIndex(x=>x.classList.contains("selected")),target=sources[(index+delta+sources.length)%sources.length];if(target)navigate(target.href); }
     function readerToggle(){const form=document.querySelector("form[action*='/entry/download/']");if(form)submitPaneAction(form)}
     function articleNeighbour(direction) { const link=document.querySelector(`[data-pane=article] [data-nav="${direction}"]`);if(link)navigate(link.href); }
