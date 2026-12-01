@@ -1,13 +1,13 @@
 picoflux
 ========
 
-**picoflux is a fork of [Miniflux 2](https://github.com/miniflux/v2) that replaces PostgreSQL with an embedded, pure-Go SQLite database.**
+**Picoflux is a self-hosted feed reader based on [Miniflux 2](https://github.com/miniflux/v2).**
+It uses embedded, pure-Go SQLite, so you can run it without a separate database server.
 
-The goal is to keep everything that makes Miniflux great — a minimalist, fast,
-opinionated feed reader — while removing the only piece of operational
-overhead it had: the external database server. picoflux stores everything in a
-single SQLite file, so the whole application is one static binary plus one
-database file.
+[Download v0.1.0](https://github.com/rcarmo/picoflux/releases/tag/v0.1.0) for
+Linux or macOS (amd64 or arm64), or use the container images below.
+This release includes Reeder Classic, e-ink improvements, and changes to
+credential handling and feed refreshes.
 
 > [!NOTE]
 > This is an unofficial, community-maintained fork. It is **not** affiliated
@@ -29,14 +29,15 @@ How picoflux differs from Miniflux
   virtual table with weighted `bm25()` ranking (title weighted above body)
   and a recency boost, maintained automatically by triggers — replacing the
   Postgres `tsvector`/`ts_rank` machinery.
-- **Single consolidated schema.** The 132 incremental Postgres migrations are
-  collapsed into one SQLite baseline, versioned with `PRAGMA user_version`.
-- **Trivial cross-compilation.** Because the build is CGo-free, every release
-  artifact is produced from the same source with `CGO_ENABLED=0`.
+- **SQLite schema migrations.** Picoflux starts from a consolidated baseline
+  and tracks subsequent migrations with `PRAGMA user_version`.
+- **Pure-Go builds.** Release binaries use `CGO_ENABLED=0`.
+- **Reader themes.** Reeder Classic adds a multi-pane layout. The E-ink / Tablet
+  theme uses high contrast and adapts article images for e-ink displays.
 
-Everything else — the UI, the REST/Fever/Google Reader APIs, integrations,
-scrapers, authentication, and configuration — is inherited from Miniflux and
-behaves the same way.
+Picoflux supports Miniflux's REST API, Fever and Google Reader clients, and
+many of its integrations. Check the Picoflux upgrade and proxy notes below
+for differences in configuration and behaviour.
 
 ### Migrating from Miniflux
 
@@ -44,49 +45,77 @@ There is **no automatic migration** from an existing PostgreSQL Miniflux
 database to picoflux. picoflux starts a fresh SQLite database; re-import your
 feeds via OPML.
 
+### Upgrading an existing Picoflux installation
+
+Back up SQLite before upgrading to v0.1.0. The upgrade enforces
+case-insensitive category names within each account and migrates existing API
+and Fever tokens to digests. Existing tokens keep working. If two category
+names differ only by case, rename one before upgrading. See [SECURITY.md](SECURITY.md)
+for the collision check and guidance on protecting older backups and SQLite journals.
+
+Keep the pre-upgrade backup for rollback; don’t run an older binary against
+the migrated database.
+
 Installation
 ------------
 
-picoflux is configured exactly like Miniflux, except `DATABASE_URL` is a path
-to a SQLite file instead of a Postgres connection string.
+### Binary
+
+Download the binary for your platform and verify it against the matching
+SHA-256 file from the [v0.1.0 release](https://github.com/rcarmo/picoflux/releases/tag/v0.1.0).
+Rename the binary to `picoflux`. Set `DATABASE_URL` to a SQLite file in a
+directory writable by the account running Picoflux. The server applies SQLite
+migrations at startup. To initialise a database and create an admin:
 
 ```bash
-# Run migrations and create the first admin user, then start the server.
-DATABASE_URL=/var/lib/picoflux/picoflux.db \
-RUN_MIGRATIONS=1 \
+chmod +x ./picoflux
+DATABASE_URL=./picoflux.db \
 CREATE_ADMIN=1 \
 ADMIN_USERNAME=admin \
-ADMIN_PASSWORD=changeme \
-picoflux
+ADMIN_PASSWORD='replace-with-a-strong-password' \
+./picoflux
 ```
 
-Container images and binaries are published from this repository (see
-[Releases & CI](#releases--ci)). A minimal Compose setup is just the app —
-there is no database service:
+### Docker Compose
+
+This example is for a fresh installation. On Linux with a rootful Docker
+daemon, create a writable data directory for the Alpine image's UID 65534:
+
+```sh
+mkdir -p ./data
+sudo chown 65534:65534 ./data
+```
+
+Save the following as `compose.yaml`. Set `ADMIN_PASSWORD` in your environment
+or Compose `.env` file before running `docker compose up -d`. When upgrading,
+keep your existing database mount.
 
 ```yaml
 services:
   picoflux:
-    image: ghcr.io/rcarmo/picoflux:latest
+    image: ghcr.io/rcarmo/picoflux:0.1.0
     ports:
-      - "80:8080"
+      - "127.0.0.1:8080:8080"
     environment:
-      - DATABASE_URL=/data/picoflux.db
-      - RUN_MIGRATIONS=1
-      - CREATE_ADMIN=1
-      - ADMIN_USERNAME=admin
-      - ADMIN_PASSWORD=changeme
+      DATABASE_URL: /data/picoflux.db
+      CREATE_ADMIN: "1"
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}"
     volumes:
-      - picoflux-data:/data
-volumes:
-  picoflux-data:
+      - ./data:/data
 ```
+
+Open <http://127.0.0.1:8080>. Once the admin account exists, remove the
+bootstrap settings (`CREATE_ADMIN`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD`)
+from subsequent starts. The distroless image is
+`ghcr.io/rcarmo/picoflux:0.1.0-distroless`; make sure its non-root user can
+write to the mounted data directory if you switch images.
 
 Releases & CI
 -------------
 
-Release automation lives in `.github/workflows/` and is triggered **only by
-`vX.X.X` version tags** (e.g. `v2.3.0`):
+The binary and container release workflows run when a version tag such as
+`v0.1.0` is pushed:
 
 - **`release.yml`** builds `linux-amd64`, `linux-arm64`, `darwin-amd64`, and
   `darwin-arm64` with the corresponding native Makefile targets, then attaches
@@ -105,10 +134,22 @@ For local image builds, the `docker-image`, `docker-image-distroless`, and
 `docker-images` Make targets pass the selected tag (or `dev` for an untagged
 checkout) into the Docker build.
 
+Development
+-----------
+
+Use Go 1.27.4 and the Makefile targets in [CONTRIBUTING.md](CONTRIBUTING.md).
+`make test` runs the Go suite with race detection, coverage, and CPU and
+heap profiling. `make integration-test` uses isolated local fixtures.
+
+The Makefile stores build and dependency caches below the Picoflux temporary
+root's `cache/` directory, typically `/tmp/picoflux/cache` on Linux. Run
+`PROJECT=picoflux bash scripts/project-tmp.sh paths` to see the paths for
+your checkout. If clearing caches, stop active build and test jobs first and
+keep installed toolchains, databases, and retained profiles. The next build
+will refill any caches you remove.
+
 Features
 --------
-
-These are inherited from Miniflux.
 
 ### Feed Reader
 
@@ -121,7 +162,7 @@ These are inherited from Miniflux.
 - Fetches website icons (favicons).
 - Saves articles to third-party services.
 - Provides full-text search (powered by SQLite FTS5 with BM25 ranking).
-- Available in 20 languages: Portuguese (Brazilian), Chinese (Simplified and Traditional), Dutch, English (US), Finnish, French, German, Greek, Hindi, Indonesian, Italian, Japanese, Polish, Romanian, Russian, Taiwanese POJ, Ukrainian, Spanish, and Turkish.
+- Bundles [interface translations](internal/locale/translations) for 23 locales.
 
 ### Privacy and Security
 
@@ -135,14 +176,13 @@ These are inherited from Miniflux.
 - Supports alternative YouTube video players such as [Invidious](https://invidio.us).
 - Blocks external JavaScript to prevent tracking and enhance security.
 - Sanitizes external content before rendering it.
-- Enforces a [Content Security](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP) and a [Trusted Types Policy](https://developer.mozilla.org/en-US/docs/Web/API/Trusted_Types_API) to only application JavaScript and blocks inline scripts and styles.
+- Uses a [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP) and [Trusted Types](https://developer.mozilla.org/en-US/docs/Web/API/Trusted_Types_API) to restrict script execution and HTML insertion.
 
-### Bot Protection Bypass Mechanisms
+### Feed Fetch Options
 
-- Optionally disable HTTP/2 to mitigate fingerprinting.
-- Allows configuration of a custom user agent.
-- Supports adding custom cookies for specific use cases.
-- Enables the use of proxies for enhanced privacy or bypassing restrictions.
+- Configure a user agent and cookies for feeds that require them.
+- Disable HTTP/2 for feeds that have trouble with it.
+- Use an operator-configured proxy where your network requires one.
 
 Proxy safety and compatibility:
 
@@ -153,10 +193,9 @@ Proxy safety and compatibility:
   application proxy (`HTTP_CLIENT_PROXY`) or environment proxies instead.
   Private-network exemptions are limited to the proxy selected for the current
   request hop.
-- Disabling private-network egress continues to allow ordinary public feed and
-  integration requests. Existing configurations that combine private-network
-  blocking with per-feed proxies must move that proxy setting to the operator
-  level or explicitly enable private-network fetching.
+- Ordinary public feeds and integrations work with the default policy.
+  If an existing feed uses a per-feed proxy, move it to an operator-managed
+  proxy to keep private-network access blocked.
 
 ### Content Manipulation
 
@@ -184,7 +223,14 @@ Proxy safety and compatibility:
     - Dark (Serif)
     - System (Sans-Serif) – Automatically switches between Dark and Light themes based on system preferences.
     - System (Serif)
+    - E-ink / Tablet
     - Reeder Classic
+
+### E-ink / Tablet
+
+Select **E-ink / Tablet** in user settings for a high-contrast layout with
+less whitespace. Picoflux converts supported article images to grayscale
+with size limits; click an adapted image to switch to the original.
 
 ### Reeder Classic
 
@@ -213,8 +259,6 @@ Run the browser suite with `make e2e`. It installs the checked-in dependency loc
 ### Technical Stuff
 
 - Written in [Go (Golang)](https://golang.org/).
-- Single binary compiled statically without dependency.
-- Uses an embedded, pure-Go [SQLite](https://www.sqlite.org/) database (via `modernc.org/sqlite`) — no external database server required.
 - Does not use any ORM or any complicated frameworks.
 - Uses modern vanilla JavaScript only when necessary.
 - All static files are bundled into the application binary using the Go `embed` package.
@@ -226,18 +270,18 @@ Run the browser suite with `make e2e`. It installs the checked-in dependency loc
 - Uses native lazy loading for images and iframes.
 - Compatible only with modern browsers.
 - Adheres to the [Twelve-Factor App](https://12factor.net/) methodology.
-- Publishes multi-arch Docker images to the GitHub Container Registry, plus pre-built binaries, with ARM, RISC-V, ppc64le and s390x architecture support.
-- Uses a limited amount of third-party go dependencies.
-- Has a comprehensive testsuite, with both unit tests and integration tests.
-- Only uses a couple of MB of memory and a negligible amount of CPU, even with several hundreds of feeds.
+- Publishes pre-built binaries and [multi-architecture container images](#releases--ci).
+- Includes unit, API integration, and browser tests. See [PERFORMANCE.md](PERFORMANCE.md)
+  for measured workloads and their limits.
 - Respects/sends Last-Modified, If-Modified-Since, If-None-Match, Cache-Control, Expires and ETags headers, and has a default polling interval of 1h.
 
 Documentation
 -------------
 
-Because picoflux is API- and configuration-compatible with Miniflux (apart
-from `DATABASE_URL`), the upstream Miniflux documentation applies:
-<https://miniflux.app/docs/> ([Man page](https://miniflux.app/miniflux.1.html))
+See the [Picoflux man page](picoflux.1) for local options and the
+[Miniflux documentation](https://miniflux.app/docs/) for shared features.
+`DATABASE_URL` takes a SQLite path rather than a PostgreSQL connection
+string. The upstream UI documentation does not cover Picoflux's reader themes.
 
 - [Opinionated?](https://miniflux.app/opinionated.html)
 - [Features](https://miniflux.app/features.html)
@@ -253,13 +297,13 @@ from `DATABASE_URL`), the upstream Miniflux documentation applies:
 Screenshots
 -----------
 
-Default theme:
+Upstream Miniflux default theme:
 
-![Default theme](https://miniflux.app/images/overview.png)
+![Miniflux default theme](https://miniflux.app/images/overview.png)
 
-Dark theme when using keyboard navigation:
+Upstream Miniflux dark theme with keyboard navigation:
 
-![Dark theme](https://miniflux.app/images/item-selection-black-theme.png)
+![Miniflux dark theme](https://miniflux.app/images/item-selection-black-theme.png)
 
 Credits
 -------
