@@ -307,26 +307,28 @@ func reederEntryPreview(entry *model.Entry, excerptLength int) reederPreview {
 					text.WriteByte(' ')
 				}
 			case "img":
-				alt, candidate := "", ""
+				alt, src, srcset := "", "", ""
 				for {
 					key, value, more := tokenizer.TagAttr()
 					switch string(key) {
 					case "alt":
 						alt = string(value)
 					case "src":
-						candidate = usableThumbnailURL(string(value))
+						src = usableThumbnailURL(string(value))
 					case "srcset":
-						if candidate == "" {
-							for _, source := range sanitizer.ParseSrcSetAttribute(string(value)) {
-								if candidate = usableThumbnailURL(source.ImageURL); candidate != "" {
-									break
-								}
+						for _, source := range sanitizer.ParseSrcSetAttribute(string(value)) {
+							if srcset = usableThumbnailURL(source.ImageURL); srcset != "" {
+								break
 							}
 						}
 					}
 					if !more {
 						break
 					}
+				}
+				candidate := src
+				if candidate == "" {
+					candidate = srcset
 				}
 				if firstImageURL == "" && candidate != "" {
 					firstImageURL, firstImageAlt = candidate, alt

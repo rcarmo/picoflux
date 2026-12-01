@@ -569,6 +569,7 @@ func (s *Storage) fetchUser(query string, args ...any) (*model.User, error) {
 
 // RemoveUser deletes a user and all related data.
 func (s *Storage) RemoveUser(userID int64) error {
+	defer s.InvalidateReederSources(userID)
 	if _, err := s.db.Exec(`DELETE FROM users WHERE id=$1`, userID); err != nil {
 		return fmt.Errorf(`store: unable to remove user #%d: %v`, userID, err)
 	}

@@ -118,6 +118,21 @@ func TestEntryContentWithoutHero(t *testing.T) {
 	}
 }
 
+func TestReederPreviewKeepsValidSrcsetFallback(t *testing.T) {
+	previous := config.Opts
+	config.Opts = config.NewConfigOptions()
+	t.Cleanup(func() { config.Opts = previous })
+	for _, content := range []string{
+		`<img srcset="https://example.com/image.jpg 1x" src="data:image/png;base64,abc" alt="fallback">`,
+		`<img src="data:image/png;base64,abc" srcset="https://example.com/image.jpg 1x" alt="fallback">`,
+	} {
+		preview := reederEntryPreview(&model.Entry{Content: content}, 140)
+		if preview.Thumbnail != "https://example.com/image.jpg" || preview.ThumbnailAlt != "fallback" {
+			t.Errorf("preview = %+v for %s", preview, content)
+		}
+	}
+}
+
 func TestEntryThumbnailHonorsDisabledImageProxy(t *testing.T) {
 	previous := config.Opts
 	t.Cleanup(func() { config.Opts = previous })

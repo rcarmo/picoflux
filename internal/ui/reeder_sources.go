@@ -111,8 +111,9 @@ func (h *handler) showReederSources(w http.ResponseWriter, r *http.Request) {
 	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(etagData))
 	builder := response.NewBuilder(w, r).
 		WithHeader("ETag", etag).
-		WithHeader("Cache-Control", "private, no-cache, must-revalidate")
-	if r.Header.Get("If-None-Match") == etag {
+		WithHeader("Cache-Control", "private, no-cache, must-revalidate").
+		WithHeader("Vary", "Accept-Encoding")
+	if response.IfNoneMatch(r.Header.Get("If-None-Match"), etag) {
 		builder.WithStatus(http.StatusNotModified).Write()
 		return
 	}

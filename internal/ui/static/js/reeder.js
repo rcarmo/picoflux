@@ -17,6 +17,7 @@
     let loadingTimer = 0;
 
     const paneNames = ["sources", "list", "article"];
+    let currentNavigationPanes = paneNames;
     const pane = (name, scope = document) => scope.querySelector(`[data-pane="${name}"]`);
     const scrollPane = (name) => pane(name)?.querySelector(".rc-scroll");
     const currentURL = () => location.pathname + location.search;
@@ -61,7 +62,7 @@
             if (currentLink && incomingLink && currentLink.innerHTML !== incomingLink.innerHTML) currentLink.replaceChildren(...[...incomingLink.childNodes].map(node => node.cloneNode(true)));
         }
         for (const [row, className] of readState) row.className = className;
-        const stableParts = [".rc-large-title", ".rc-pagination"];
+        const stableParts = [".rc-top", ".rc-large-title", ".rc-bar", ".rc-pagination"];
         for (const selector of stableParts) {
             const oldPart = current.querySelector(selector), newPart = next.querySelector(selector);
             if (oldPart && newPart && oldPart.innerHTML !== newPart.innerHTML) oldPart.replaceWith(newPart.cloneNode(true));
@@ -72,8 +73,10 @@
     function applyDocument(doc, url, mode = "push") {
         const nextRoot = doc.querySelector(".rc[data-view]");
         if (!nextRoot) throw new Error("not a Reeder response");
-        saveScroll(renderedURL);
         const responsePanes = nextRoot.dataset.panes === "all" ? paneNames : nextRoot.dataset.panes?.split(",").filter(name => paneNames.includes(name)) || paneNames;
+        const requiredPanes = nextRoot.dataset.panes || "all";
+        if (requiredPanes !== "all" && (currentNavigationPanes || []).some(name => !responsePanes.includes(name))) throw new Error("incomplete Reeder pane response");
+        saveScroll(renderedURL);
         for (const name of responsePanes) {
             const current = pane(name);
             const next = pane(name, doc);
@@ -113,12 +116,14 @@
         if (target.origin !== location.origin) return location.assign(target.href);
         try {
             const panes = target.pathname.endsWith("/sources") ? "all" : "list,article";
+            currentNavigationPanes = panes === "all" ? paneNames : panes.split(",");
             const response = await fetchDocument(target.href, {headers: {"X-Reeder-Panes": panes}});
             if (response.redirected && new URL(response.url).pathname === "/") throw new Error("authentication redirect");
             const doc = parseDocument(await response.text());
             await new Promise(requestAnimationFrame);
             applyDocument(doc, target.pathname + target.search, mode);
             finishLoading();
+            refreshSources(target.href);
         } catch (error) {
             finishLoading();
             if (error.name !== "AbortError") location.assign(target.href);
@@ -132,13 +137,27 @@
         return body;
     }
 
-    async function refreshSources() {
+    function sourceStateForURL(rawURL) {
+        const url = new URL(rawURL, location.href);
+        const path = url.pathname;
+        const feed = path.match(/\/(?:unread\/|starred\/)?feed\/(\d+)/)?.[1];
+        const category = path.match(/\/(?:unread\/|starred\/)?category\/(\d+)/)?.[1];
+        let filter = "all";
+        if (path.startsWith("/history")) filter = "history";
+        else if (path.startsWith("/unread") || path.includes("/entries") && !path.includes("/all") && !path.includes("/starred")) filter = "unread";
+        else if (path.startsWith("/starred") || path.includes("/entries/starred")) filter = "starred";
+        if (path.startsWith("/search") && url.searchParams.get("unread") === "1") filter = "unread";
+        return {filter, scope: feed ? `feed:${feed}` : category ? `category:${category}` : "all"};
+    }
+
+    async function refreshSources(rawURL = location.href) {
         clearTimeout(sourceRefreshTimer);
         sourceRefreshTimer = setTimeout(async () => {
             const sourceList = pane("sources")?.querySelector(".rc-source-list");
             if (!sourceList) return;
             const fragmentPath = document.querySelector(".rc")?.closest("body")?.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
-            const params = new URLSearchParams({filter: sourceList.dataset.filter || "unread", scope: sourceList.dataset.scope || "all"});
+            const state = sourceStateForURL(rawURL);
+            const params = new URLSearchParams(state);
             try {
                 const response = await fetchDocument(`${fragmentPath}/reeder/sources?${params}`, {headers: {"X-Requested-With": "XMLHttpRequest"}}, "source");
                 const doc = parseDocument(await response.text());
@@ -238,7 +257,7 @@
 
     window.picofluxReederNavigate = navigate;
     window.addEventListener("picoflux:reeder:navigate", event => navigate(event.detail));
-    window.addEventListener("picoflux:reeder:refresh-sources", refreshSources);
+    window.addEventListener("picoflux:reeder:refresh-sources", () => refreshSources());
     window.addEventListener("picoflux:reeder:toast", event => console.error(event.detail));
     history.replaceState({reeder: true}, "", currentURL());
     document.addEventListener("visibilitychange", () => { if (document.hidden) saveScroll(); });

@@ -163,7 +163,7 @@ var acceptEncoding = AcceptEncoding("br", "gzip", "deflate")
 
 func (b *Builder) compress(data []byte) {
 	if b.enableCompression && len(data) > compressionThreshold {
-		b.headers.Set("Vary", "Accept-Encoding")
+		appendVary(&b.headers, "Accept-Encoding")
 
 		encoding := acceptEncoding.Parse(b.r.Header.Get("Accept-Encoding"))
 		switch encoding {
@@ -218,15 +218,36 @@ func normalizeETag(etag string) string {
 	return `"` + etag + `"`
 }
 
+func appendVary(header *http.Header, value string) {
+	for _, existing := range strings.Split(header.Get("Vary"), ",") {
+		if strings.EqualFold(strings.TrimSpace(existing), value) {
+			return
+		}
+	}
+	if current := header.Get("Vary"); current != "" {
+		header.Set("Vary", current+", "+value)
+	} else {
+		header.Set("Vary", value)
+	}
+}
+
 func ifNoneMatch(headerValue, etag string) bool {
+	return IfNoneMatch(headerValue, etag)
+}
+
+// IfNoneMatch implements weak comparison for comma-separated If-None-Match.
+func IfNoneMatch(headerValue, etag string) bool {
 	if headerValue == "" || etag == "" {
 		return false
 	}
-	if strings.TrimSpace(headerValue) == "*" {
-		return true
+	want := strings.TrimSpace(strings.TrimPrefix(etag, "W/"))
+	for _, candidate := range strings.Split(headerValue, ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "*" || strings.TrimPrefix(candidate, "W/") == want {
+			return true
+		}
 	}
-	// Weak ETag comparison: the opaque-tag (quoted string without W/ prefix) must match.
-	return strings.Contains(headerValue, strings.TrimPrefix(etag, `W/`))
+	return false
 }
 
 func formatContentDisposition(dispositionType, filename string) string {

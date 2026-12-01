@@ -20,6 +20,7 @@ type Storage struct {
 	reederSourcesMu       sync.Mutex
 	reederSourcesCache    map[int64]reederSourcesCacheEntry
 	reederSourcesVersions map[int64]uint64
+	reederSourcesEpoch    uint64
 }
 
 // NewStorage returns a new Storage.

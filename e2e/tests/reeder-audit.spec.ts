@@ -88,6 +88,37 @@ async function articleURL(page: Page, listURL = "/entries/all") {
 }
 
 test.describe("audit regressions", () => {
+  test("sidebar scope and filter follow partial navigation", async ({ page }) => {
+    const feedURL = await setup(page);
+    const feedID = feedURL.match(/\/feed\/(\d+)/)?.[1];
+    expect(feedID).toBeTruthy();
+    await page.evaluate(url => (window as any).picofluxReederNavigate(url), `/feed/${feedID}/entries`);
+    await expect(page).toHaveURL(`/feed/${feedID}/entries`);
+    await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "unread");
+    await expect(page.locator(".rc-source-list")).toHaveAttribute("data-scope", `feed:${feedID}`);
+    await expect(page.locator(`.rc-src[href="/feed/${feedID}/entries"]`).first()).toHaveClass(/selected/);
+    await page.locator(`[data-pane=list] [data-filter=starred]`).click();
+    await expect(page).toHaveURL(`/feed/${feedID}/entries/starred`);
+    await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "starred");
+    await expect(page.locator(`.rc-src[href="/feed/${feedID}/entries/starred"]`).first()).toHaveClass(/selected/);
+  });
+
+  test("incomplete pane response falls back without mutating rendered state", async ({ page }) => {
+    await setup(page);
+    await page.evaluate(() => (window as any).__oldList = document.querySelector("[data-pane=list]"));
+    let forged = false;
+    await page.route("**/entries/all", async route => {
+      if (!forged) {
+        forged = true;
+        await route.fulfill({status:200, contentType:"text/html", body:'<!doctype html><html><head></head><body><main class="rc" data-view="list" data-panes="sources"><aside class="rc-pane" data-pane="sources"></aside></main></body></html>'});
+      } else await route.continue();
+    });
+    await page.locator("[data-filter=all]").click();
+    await expect(page).toHaveURL(/\/entries\/all$/);
+    expect(await page.evaluate(() => (window as any).__oldList === document.querySelector("[data-pane=list]"))).toBe(false);
+    await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "all");
+  });
+
   test("whole row opens article from padding, excerpt and thumbnail", async ({ page }) => {
     const feedURL = await setup(page);
     const feedID = feedURL.match(/\/feed\/(\d+)/)?.[1];

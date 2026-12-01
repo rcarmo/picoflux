@@ -4,6 +4,7 @@
 package storage
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -122,6 +123,62 @@ func TestReederSourcesCountsAndHierarchy(t *testing.T) {
 	}
 	if sources.Unread != 4 || sources.History != 0 || sources.Count("history") != 0 {
 		t.Errorf("all-unread global counts = unread %d history %d Count(history) %d, want 4,0,0", sources.Unread, sources.History, sources.Count("history"))
+	}
+}
+
+func TestReederSourcesCachePublicationIsBounded(t *testing.T) {
+	store := NewStorage(nil)
+	store.reederSourcesMu.Lock()
+	epoch := store.reederSourcesEpoch
+	store.reederSourcesMu.Unlock()
+	var wg sync.WaitGroup
+	for id := int64(1); id <= 80; id++ {
+		wg.Add(1)
+		go func(userID int64) {
+			defer wg.Done()
+			store.publishReederSources(userID, &model.ReederSources{ScopeID: userID}, epoch, 0, time.Now().Add(time.Minute))
+		}(id)
+	}
+	wg.Wait()
+	store.reederSourcesMu.Lock()
+	defer store.reederSourcesMu.Unlock()
+	if len(store.reederSourcesCache) != reederSourcesCacheLimit {
+		t.Fatalf("cache entries = %d, want %d", len(store.reederSourcesCache), reederSourcesCacheLimit)
+	}
+}
+
+func TestReederSourcesStalePublicationIsRejected(t *testing.T) {
+	store := NewStorage(nil)
+	store.reederSourcesMu.Lock()
+	epoch, generation := store.reederSourcesEpoch, store.reederSourcesVersions[7]
+	store.reederSourcesMu.Unlock()
+	store.InvalidateReederSources(0)
+	if store.publishReederSources(7, &model.ReederSources{ScopeID: 7}, epoch, generation, time.Now().Add(time.Minute)) {
+		t.Fatal("pre-invalidation miss published after global invalidation")
+	}
+	store.reederSourcesMu.Lock()
+	epoch, generation = store.reederSourcesEpoch, store.reederSourcesVersions[7]
+	store.reederSourcesMu.Unlock()
+	store.InvalidateReederSources(7)
+	if store.publishReederSources(7, &model.ReederSources{ScopeID: 7}, epoch, generation, time.Now().Add(time.Minute)) {
+		t.Fatal("pre-invalidation miss published after per-user invalidation")
+	}
+}
+
+func TestRemoveUserInvalidatesReederSources(t *testing.T) {
+	store := newTestStore(t)
+	user := createTestUser(t, store, "removed-sources")
+	store.reederSourcesMu.Lock()
+	store.reederSourcesCache[user.ID] = reederSourcesCacheEntry{expires: time.Now().Add(time.Minute), data: &model.ReederSources{ScopeID: user.ID}}
+	store.reederSourcesMu.Unlock()
+	if err := store.RemoveUser(user.ID); err != nil {
+		t.Fatalf("remove user: %v", err)
+	}
+	store.reederSourcesMu.Lock()
+	_, cached := store.reederSourcesCache[user.ID]
+	store.reederSourcesMu.Unlock()
+	if cached {
+		t.Fatal("removed user retained Reeder source cache entry")
 	}
 }
 

@@ -140,16 +140,23 @@ func TestShowReederSourcesRendersFragment(t *testing.T) {
 		t.Errorf("history fragment lacks history marker/link: %s", historyRes.Body.String())
 	}
 	etag := historyRes.Header().Get("ETag")
+	if got := historyRes.Header().Get("Vary"); got != "Accept-Encoding" {
+		t.Fatalf("fragment Vary = %q, want Accept-Encoding", got)
+	}
 	if etag == "" {
 		t.Fatal("history fragment is missing ETag")
 	}
 	conditionalReq := httptest.NewRequest(http.MethodGet, "/reeder/sources?filter=history&scope=all", nil)
-	conditionalReq.Header.Set("If-None-Match", etag)
+	conditionalReq.Header.Set("If-None-Match", `"unrelated", W/`+etag)
+	conditionalReq.Header.Set("Accept-Encoding", "gzip")
 	conditionalReq = conditionalReq.WithContext(context.WithValue(conditionalReq.Context(), request.WebSessionContextKey, session))
 	conditionalRes := httptest.NewRecorder()
 	(&handler{store: store, tpl: engine}).showReederSources(conditionalRes, conditionalReq)
 	if conditionalRes.Code != http.StatusNotModified || conditionalRes.Body.Len() != 0 {
 		t.Errorf("conditional fragment = %d body %d, want 304 empty", conditionalRes.Code, conditionalRes.Body.Len())
+	}
+	if conditionalRes.Header().Get("Vary") != "Accept-Encoding" {
+		t.Errorf("304 Vary = %q", conditionalRes.Header().Get("Vary"))
 	}
 }
 

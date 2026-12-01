@@ -18,6 +18,9 @@ func HTML[T []byte | string](w http.ResponseWriter, r *http.Request, body T) {
 	builder := NewBuilder(w, r).
 		WithHeader("Content-Type", "text/html; charset=utf-8").
 		WithHeader("Cache-Control", "no-cache, max-age=0, must-revalidate, no-store")
+	if r.Header.Get("X-Reeder-Panes") != "" {
+		builder.WithHeader("Vary", "X-Reeder-Panes")
+	}
 
 	switch v := any(body).(type) {
 	case []byte:

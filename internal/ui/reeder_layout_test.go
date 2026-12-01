@@ -38,6 +38,9 @@ func TestReederServerRenderedLayouts(t *testing.T) {
 		if !strings.Contains(body, `class="rc-row`) || !strings.Contains(body, `data-pane="article"`) {
 			t.Fatal("partial response lost the requested list/article panes")
 		}
+		if got := page.recorder.Header().Get("Vary"); !strings.Contains(got, "X-Reeder-Panes") {
+			t.Errorf("partial response Vary = %q, want X-Reeder-Panes", got)
+		}
 	})
 
 	t.Run("entry includes list and article", func(t *testing.T) {

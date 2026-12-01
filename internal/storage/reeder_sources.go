@@ -35,9 +35,16 @@ func cloneReederSources(source *model.ReederSources) *model.ReederSources {
 // InvalidateReederSources discards the per-user sidebar aggregate after a write.
 func (s *Storage) InvalidateReederSources(userID int64) {
 	s.reederSourcesMu.Lock()
+	s.reederSourcesEpoch++
 	if userID > 0 {
 		delete(s.reederSourcesCache, userID)
 		s.reederSourcesVersions[userID]++
+		if len(s.reederSourcesVersions) > reederSourcesCacheLimit {
+			for id := range s.reederSourcesVersions {
+				delete(s.reederSourcesVersions, id)
+				break
+			}
+		}
 	} else {
 		clear(s.reederSourcesCache)
 		clear(s.reederSourcesVersions)
@@ -51,6 +58,7 @@ func (s *Storage) InvalidateReederSources(userID int64) {
 func (s *Storage) ReederSources(userID int64) (*model.ReederSources, error) {
 	now := time.Now()
 	s.reederSourcesMu.Lock()
+	epoch := s.reederSourcesEpoch
 	version := s.reederSourcesVersions[userID]
 	if cached, ok := s.reederSourcesCache[userID]; ok && now.Before(cached.expires) {
 		clone := cloneReederSources(cached.data)
@@ -58,7 +66,23 @@ func (s *Storage) ReederSources(userID int64) (*model.ReederSources, error) {
 		return clone, nil
 	}
 	delete(s.reederSourcesCache, userID)
-	for len(s.reederSourcesCache) >= reederSourcesCacheLimit {
+	s.reederSourcesMu.Unlock()
+
+	sources, err := s.loadReederSources(userID)
+	if err != nil {
+		return nil, err
+	}
+	s.publishReederSources(userID, sources, epoch, version, now.Add(reederSourcesCacheTTL))
+	return sources, nil
+}
+
+func (s *Storage) publishReederSources(userID int64, sources *model.ReederSources, epoch, version uint64, expires time.Time) bool {
+	s.reederSourcesMu.Lock()
+	defer s.reederSourcesMu.Unlock()
+	if s.reederSourcesEpoch != epoch || s.reederSourcesVersions[userID] != version {
+		return false
+	}
+	for len(s.reederSourcesCache) >= reederSourcesCacheLimit && s.reederSourcesCache[userID].data == nil {
 		var oldestID int64
 		var oldest time.Time
 		for id, entry := range s.reederSourcesCache {
@@ -68,18 +92,8 @@ func (s *Storage) ReederSources(userID int64) (*model.ReederSources, error) {
 		}
 		delete(s.reederSourcesCache, oldestID)
 	}
-	s.reederSourcesMu.Unlock()
-
-	sources, err := s.loadReederSources(userID)
-	if err != nil {
-		return nil, err
-	}
-	s.reederSourcesMu.Lock()
-	if s.reederSourcesVersions[userID] == version {
-		s.reederSourcesCache[userID] = reederSourcesCacheEntry{expires: now.Add(reederSourcesCacheTTL), data: cloneReederSources(sources)}
-	}
-	s.reederSourcesMu.Unlock()
-	return sources, nil
+	s.reederSourcesCache[userID] = reederSourcesCacheEntry{expires: expires, data: cloneReederSources(sources)}
+	return true
 }
 
 func (s *Storage) loadReederSources(userID int64) (*model.ReederSources, error) {
