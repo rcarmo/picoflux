@@ -1,0 +1,111 @@
+// SPDX-FileCopyrightText: Copyright The Miniflux Authors. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package storage
+
+import (
+	"database/sql"
+	"fmt"
+
+	"miniflux.app/v2/internal/model"
+)
+
+// ReederSources returns categories and feeds with all sidebar counters in two
+// bounded queries. Hidden sources are retained: visibility is handled by the
+// caller's scope while the Reeder source list still needs to show configuration.
+func (s *Storage) ReederSources(userID int64) (*model.ReederSources, error) {
+	sources := &model.ReederSources{}
+	categoryRows, err := s.db.Query(`
+		SELECT id, title
+		FROM categories
+		WHERE user_id = $1
+		ORDER BY title, id`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("store: unable to fetch Reeder categories: %w", err)
+	}
+
+	categoryIndexes := make(map[int64]int)
+	for categoryRows.Next() {
+		var category model.ReederCategory
+		if err := categoryRows.Scan(&category.ID, &category.Title); err != nil {
+			categoryRows.Close()
+			return nil, fmt.Errorf("store: unable to scan Reeder category: %w", err)
+		}
+		categoryIndexes[category.ID] = len(sources.Categories)
+		sources.Categories = append(sources.Categories, category)
+	}
+	if err := categoryRows.Err(); err != nil {
+		categoryRows.Close()
+		return nil, fmt.Errorf("store: unable to iterate Reeder categories: %w", err)
+	}
+	if err := categoryRows.Close(); err != nil {
+		return nil, fmt.Errorf("store: unable to close Reeder categories: %w", err)
+	}
+
+	feedRows, err := s.db.Query(`
+		SELECT
+			f.id,
+			f.category_id,
+			f.title,
+			fi.icon_id,
+			i.external_id,
+			f.parsing_error_count,
+			coalesce(sum(CASE WHEN e.status = $2 THEN 1 ELSE 0 END), 0) AS unread_count,
+			coalesce(sum(CASE WHEN e.starred = 1 THEN 1 ELSE 0 END), 0) AS starred_count,
+			count(e.id) AS total_count
+		FROM feeds f
+		LEFT JOIN feed_icons fi ON fi.feed_id = f.id
+		LEFT JOIN icons i ON i.id = fi.icon_id
+		LEFT JOIN entries e ON e.feed_id = f.id AND e.user_id = f.user_id
+		WHERE f.user_id = $1
+		GROUP BY f.id, f.category_id, f.title, fi.icon_id, i.external_id, f.parsing_error_count
+		ORDER BY f.title, f.id`, userID, model.EntryStatusUnread)
+	if err != nil {
+		return nil, fmt.Errorf("store: unable to fetch Reeder feeds: %w", err)
+	}
+	defer feedRows.Close()
+
+	for feedRows.Next() {
+		var feed model.ReederFeed
+		var iconID sql.NullInt64
+		var externalIconID sql.NullString
+		var parsingErrors int
+		if err := feedRows.Scan(
+			&feed.ID,
+			&feed.CategoryID,
+			&feed.Title,
+			&iconID,
+			&externalIconID,
+			&parsingErrors,
+			&feed.Unread,
+			&feed.Starred,
+			&feed.Total,
+		); err != nil {
+			return nil, fmt.Errorf("store: unable to scan Reeder feed: %w", err)
+		}
+		if iconID.Valid {
+			feed.IconID = iconID.Int64
+		}
+		if externalIconID.Valid {
+			feed.ExternalIconID = externalIconID.String
+		}
+		feed.ParsingError = parsingErrors > 0
+
+		sources.Feeds = append(sources.Feeds, feed)
+		sources.Unread += feed.Unread
+		sources.Starred += feed.Starred
+		sources.Total += feed.Total
+		if categoryIndex, ok := categoryIndexes[feed.CategoryID]; ok {
+			category := &sources.Categories[categoryIndex]
+			category.Feeds = append(category.Feeds, feed)
+			category.Unread += feed.Unread
+			category.Starred += feed.Starred
+			category.Total += feed.Total
+		}
+	}
+	if err := feedRows.Err(); err != nil {
+		return nil, fmt.Errorf("store: unable to iterate Reeder feeds: %w", err)
+	}
+
+	return sources, nil
+}

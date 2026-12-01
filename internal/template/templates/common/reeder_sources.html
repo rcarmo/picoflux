@@ -1,0 +1,41 @@
+{{ define "reeder_sources" }}
+<div class="rc-source-list" data-filter="{{ .sources.Filter }}" data-scope="{{ .sources.Scope }}">
+    <a class="rc-src smart{{ if eq .sources.ScopeType "all" }} selected{{ end }}" {{ if eq .sources.Filter "starred" }}href="{{ routePath "/starred" }}"{{ else if eq .sources.Filter "all" }}href="{{ routePath "/entries/all" }}"{{ else }}href="{{ routePath "/unread" }}"{{ end }}>
+        {{ if eq .sources.Filter "starred" }}{{ t "menu.starred" }}{{ else if eq .sources.Filter "all" }}{{ t "page.all_entries.title" }}{{ else }}{{ t "menu.unread" }}{{ end }}
+        <span class="rc-count">{{ .sources.Count .sources.Filter }}</span>
+    </a>
+
+    <section class="rc-source-section" aria-label="{{ t "reeder.sources.folders" }}">
+        <h2 class="rc-sec">{{ t "reeder.sources.folders" }}</h2>
+        {{ range .sources.Categories }}
+        <div class="rc-folder open">
+            <a class="rc-src{{ if and (eq $.sources.ScopeType "category") (eq $.sources.ScopeID .ID) }} selected{{ end }}" {{ if eq $.sources.Filter "starred" }}href="{{ routePath "/category/%d/entries/starred" .ID }}"{{ else if eq $.sources.Filter "all" }}href="{{ routePath "/category/%d/entries/all" .ID }}"{{ else }}href="{{ routePath "/category/%d/entries" .ID }}"{{ end }}>
+                <span class="rc-disclose">{{ icon "chevron-right" }}</span>
+                <span class="rc-name">{{ .Title }}</span>
+                <span class="rc-count">{{ .Count $.sources.Filter }}</span>
+            </a>
+            <div class="rc-children">
+                {{ range .Feeds }}
+                <a class="rc-src child{{ if .ParsingError }} has-error{{ end }}{{ if and (eq $.sources.ScopeType "feed") (eq $.sources.ScopeID .ID) }} selected{{ end }}" {{ if eq $.sources.Filter "starred" }}href="{{ routePath "/feed/%d/entries/starred" .ID }}"{{ else if eq $.sources.Filter "all" }}href="{{ routePath "/feed/%d/entries/all" .ID }}"{{ else }}href="{{ routePath "/feed/%d/entries" .ID }}"{{ end }}>
+                    {{ if ne .IconID 0 }}<img class="rc-fav" src="{{ routePath "/feed-icon/%s" .ExternalIconID }}" width="20" height="20" loading="lazy" alt="">{{ end }}
+                    <span class="rc-name">{{ .Title }}</span>
+                    <span class="rc-count">{{ .Count $.sources.Filter }}</span>
+                </a>
+                {{ end }}
+            </div>
+        </div>
+        {{ end }}
+    </section>
+
+    <section class="rc-source-section" aria-label="{{ t "menu.feeds" }}">
+        <h2 class="rc-sec">{{ t "menu.feeds" }}</h2>
+        {{ range .sources.Feeds }}
+        <a class="rc-src{{ if .ParsingError }} has-error{{ end }}{{ if and (eq $.sources.ScopeType "feed") (eq $.sources.ScopeID .ID) }} selected{{ end }}" {{ if eq $.sources.Filter "starred" }}href="{{ routePath "/feed/%d/entries/starred" .ID }}"{{ else if eq $.sources.Filter "all" }}href="{{ routePath "/feed/%d/entries/all" .ID }}"{{ else }}href="{{ routePath "/feed/%d/entries" .ID }}"{{ end }}>
+            {{ if ne .IconID 0 }}<img class="rc-fav" src="{{ routePath "/feed-icon/%s" .ExternalIconID }}" width="20" height="20" loading="lazy" alt="">{{ end }}
+            <span class="rc-name">{{ .Title }}</span>
+            <span class="rc-count">{{ .Count $.sources.Filter }}</span>
+        </a>
+        {{ end }}
+    </section>
+</div>
+{{ end }}
