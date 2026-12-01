@@ -179,6 +179,7 @@ func (s *Storage) CategoriesWithFeedCount(userID int64, sortOrder string) (model
 
 // CreateCategory creates a new category.
 func (s *Storage) CreateCategory(userID int64, request *model.CategoryCreationRequest) (*model.Category, error) {
+	defer s.InvalidateReederSources(userID)
 	var category model.Category
 
 	query := `
@@ -213,6 +214,7 @@ func (s *Storage) CreateCategory(userID int64, request *model.CategoryCreationRe
 
 // UpdateCategory updates an existing category.
 func (s *Storage) UpdateCategory(category *model.Category) error {
+	defer s.InvalidateReederSources(category.UserID)
 	query := `UPDATE categories SET title=$1, hide_globally=$2 WHERE id=$3 AND user_id=$4`
 	_, err := s.db.Exec(
 		query,
@@ -231,6 +233,7 @@ func (s *Storage) UpdateCategory(category *model.Category) error {
 
 // RemoveCategory deletes a category.
 func (s *Storage) RemoveCategory(userID, categoryID int64) error {
+	defer s.InvalidateReederSources(userID)
 	query := `DELETE FROM categories WHERE id = $1 AND user_id = $2`
 	result, err := s.db.Exec(query, categoryID, userID)
 	if err != nil {
@@ -252,6 +255,7 @@ func (s *Storage) RemoveCategory(userID, categoryID int64) error {
 // RemoveAndReplaceCategoriesByName deletes the given categories, replacing those categories with the user's first
 // category on affected feeds.
 func (s *Storage) RemoveAndReplaceCategoriesByName(userid int64, titles []string) error {
+	defer s.InvalidateReederSources(userid)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("store: unable to begin transaction: %v", err)

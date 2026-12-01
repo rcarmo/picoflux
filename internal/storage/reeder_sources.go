@@ -6,14 +6,78 @@ package storage
 import (
 	"database/sql"
 	"fmt"
+	"time"
 
 	"miniflux.app/v2/internal/model"
 )
 
-// ReederSources returns categories and feeds with all sidebar counters in two
-// bounded queries. Hidden sources are retained: visibility is handled by the
-// caller's scope while the Reeder source list still needs to show configuration.
+const reederSourcesCacheTTL = 2 * time.Second
+const reederSourcesCacheLimit = 64
+
+type reederSourcesCacheEntry struct {
+	expires time.Time
+	data    *model.ReederSources
+}
+
+func cloneReederSources(source *model.ReederSources) *model.ReederSources {
+	if source == nil {
+		return nil
+	}
+	clone := *source
+	clone.Categories = append([]model.ReederCategory(nil), source.Categories...)
+	for i := range clone.Categories {
+		clone.Categories[i].Feeds = append([]model.ReederFeed(nil), source.Categories[i].Feeds...)
+	}
+	clone.Feeds = append([]model.ReederFeed(nil), source.Feeds...)
+	return &clone
+}
+
+// InvalidateReederSources discards the per-user sidebar aggregate after a write.
+func (s *Storage) InvalidateReederSources(userID int64) {
+	s.reederSourcesMu.Lock()
+	if userID > 0 {
+		delete(s.reederSourcesCache, userID)
+	} else {
+		clear(s.reederSourcesCache)
+	}
+	s.reederSourcesMu.Unlock()
+}
+
+// ReederSources returns categories and feeds with all sidebar counters. A short
+// process-local cache avoids repeating the aggregate on every pane navigation;
+// all storage mutation paths touching sidebar state explicitly invalidate it.
 func (s *Storage) ReederSources(userID int64) (*model.ReederSources, error) {
+	now := time.Now()
+	s.reederSourcesMu.Lock()
+	if cached, ok := s.reederSourcesCache[userID]; ok && now.Before(cached.expires) {
+		clone := cloneReederSources(cached.data)
+		s.reederSourcesMu.Unlock()
+		return clone, nil
+	}
+	delete(s.reederSourcesCache, userID)
+	for len(s.reederSourcesCache) >= reederSourcesCacheLimit {
+		var oldestID int64
+		var oldest time.Time
+		for id, entry := range s.reederSourcesCache {
+			if oldest.IsZero() || entry.expires.Before(oldest) {
+				oldestID, oldest = id, entry.expires
+			}
+		}
+		delete(s.reederSourcesCache, oldestID)
+	}
+	s.reederSourcesMu.Unlock()
+
+	sources, err := s.loadReederSources(userID)
+	if err != nil {
+		return nil, err
+	}
+	s.reederSourcesMu.Lock()
+	s.reederSourcesCache[userID] = reederSourcesCacheEntry{expires: now.Add(reederSourcesCacheTTL), data: cloneReederSources(sources)}
+	s.reederSourcesMu.Unlock()
+	return sources, nil
+}
+
+func (s *Storage) loadReederSources(userID int64) (*model.ReederSources, error) {
 	sources := &model.ReederSources{}
 	categoryRows, err := s.db.Query(`
 		SELECT id, title

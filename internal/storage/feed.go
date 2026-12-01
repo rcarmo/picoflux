@@ -223,6 +223,7 @@ func (s *Storage) FeedByID(userID, feedID int64) (*model.Feed, error) {
 
 // CreateFeed creates a new feed.
 func (s *Storage) CreateFeed(feed *model.Feed) error {
+	defer s.InvalidateReederSources(feed.UserID)
 	sql := `
 		INSERT INTO feeds (
 			feed_url,
@@ -338,6 +339,7 @@ func (s *Storage) CreateFeed(feed *model.Feed) error {
 
 // UpdateFeed updates an existing feed.
 func (s *Storage) UpdateFeed(feed *model.Feed) (err error) {
+	defer s.InvalidateReederSources(feed.UserID)
 	query := `
 		UPDATE
 			feeds
@@ -438,6 +440,7 @@ func (s *Storage) UpdateFeed(feed *model.Feed) (err error) {
 
 // UpdateFeedError persists the parsing error fields for the given feed.
 func (s *Storage) UpdateFeedError(feed *model.Feed) (err error) {
+	defer s.InvalidateReederSources(feed.UserID)
 	query := `
 		UPDATE
 			feeds
@@ -466,6 +469,7 @@ func (s *Storage) UpdateFeedError(feed *model.Feed) (err error) {
 
 // RemoveFeed removes the given feed along with its entries and enclosures.
 func (s *Storage) RemoveFeed(userID, feedID int64) error {
+	defer s.InvalidateReederSources(userID)
 	if _, err := s.db.Exec(`DELETE FROM feeds WHERE id=$1 AND user_id=$2`, feedID, userID); err != nil {
 		return fmt.Errorf(`store: unable to delete feed #%d: %v`, feedID, err)
 	}
@@ -474,6 +478,7 @@ func (s *Storage) RemoveFeed(userID, feedID int64) error {
 
 // ResetFeedErrors clears the parsing error fields for all feeds.
 func (s *Storage) ResetFeedErrors() error {
+	defer s.InvalidateReederSources(0)
 	_, err := s.db.Exec(`UPDATE feeds SET parsing_error_count=0, parsing_error_msg=''`)
 	return err
 }

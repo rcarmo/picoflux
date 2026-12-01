@@ -47,6 +47,7 @@ func (s *Storage) CountAllEntries() (map[string]int64, error) {
 
 // UpdateEntryTitleAndContent updates entry title and content.
 func (s *Storage) UpdateEntryTitleAndContent(entry *model.Entry) error {
+	defer s.InvalidateReederSources(entry.UserID)
 	query := `
 		UPDATE
 			entries
@@ -238,6 +239,7 @@ func (s *Storage) getEntryIDByHash(tx *sql.Tx, feedID int64, entryHash string) (
 // InsertEntryForFeed inserts a single entry into a feed, optionally updating if it already exists.
 // Returns true if a new entry was created, false if an existing one was reused.
 func (s *Storage) InsertEntryForFeed(userID, feedID int64, entry *model.Entry) (bool, error) {
+	defer s.InvalidateReederSources(userID)
 	entry.UserID = userID
 	entry.FeedID = feedID
 
@@ -306,6 +308,7 @@ func (s *Storage) GetReadTime(feedID int64, entryHash string) int {
 
 // RefreshFeedEntries updates feed entries while refreshing a feed.
 func (s *Storage) RefreshFeedEntries(userID, feedID int64, entries model.Entries, updateExistingEntries bool) (newEntries model.Entries, err error) {
+	defer s.InvalidateReederSources(userID)
 	for _, entry := range entries {
 		entry.UserID = userID
 		entry.FeedID = feedID
@@ -354,6 +357,7 @@ func (s *Storage) RefreshFeedEntries(userID, feedID int64, entries model.Entries
 
 // ArchiveEntries deletes entries older than the given interval and records tombstones so they are not re-ingested.
 func (s *Storage) ArchiveEntries(status string, interval time.Duration, limit int) (int64, error) {
+	defer s.InvalidateReederSources(0)
 	if interval < 0 || limit <= 0 {
 		return 0, nil
 	}
@@ -431,6 +435,7 @@ func (s *Storage) ArchiveEntries(status string, interval time.Duration, limit in
 
 // SetEntriesStatus update the status of the given list of entries.
 func (s *Storage) SetEntriesStatus(userID int64, entryIDs []int64, status string) error {
+	defer s.InvalidateReederSources(userID)
 	query := `
 		UPDATE
 			entries
@@ -450,6 +455,7 @@ func (s *Storage) SetEntriesStatus(userID int64, entryIDs []int64, status string
 
 // SetEntriesStatusAndCountVisible updates the status of the given entries and returns how many are visible in global views.
 func (s *Storage) SetEntriesStatusAndCountVisible(userID int64, entryIDs []int64, status string) (int, error) {
+	defer s.InvalidateReederSources(userID)
 	// SQLite does not support data-modifying CTEs (UPDATE ... RETURNING inside WITH),
 	// so the update and the visibility count run as two statements in one transaction.
 	ids := jsonIntArray(entryIDs)
@@ -491,6 +497,7 @@ func (s *Storage) SetEntriesStatusAndCountVisible(userID int64, entryIDs []int64
 
 // SetEntriesStarredState updates the starred state for the given list of entries.
 func (s *Storage) SetEntriesStarredState(userID int64, entryIDs []int64, starred bool) error {
+	defer s.InvalidateReederSources(userID)
 	query := `UPDATE entries SET starred=$1, changed_at=CURRENT_TIMESTAMP WHERE user_id=$2 AND id IN (SELECT value FROM json_each($3))`
 	if _, err := s.db.Exec(query, starred, userID, jsonIntArray(entryIDs)); err != nil {
 		return fmt.Errorf(`store: unable to update the starred state %v: %v`, entryIDs, err)
@@ -501,6 +508,7 @@ func (s *Storage) SetEntriesStarredState(userID int64, entryIDs []int64, starred
 
 // ToggleStarred toggles entry starred value.
 func (s *Storage) ToggleStarred(userID int64, entryID int64) error {
+	defer s.InvalidateReederSources(userID)
 	query := `UPDATE entries SET starred = NOT starred, changed_at=CURRENT_TIMESTAMP WHERE user_id=$1 AND id=$2`
 	result, err := s.db.Exec(query, userID, entryID)
 	if err != nil {
@@ -521,6 +529,7 @@ func (s *Storage) ToggleStarred(userID int64, entryID int64) error {
 
 // FlushHistory deletes all read entries (non-starred, non-shared) and records tombstones to prevent re-ingestion.
 func (s *Storage) FlushHistory(userID int64) error {
+	defer s.InvalidateReederSources(userID)
 	// SQLite has no data-modifying CTEs: record tombstones, then delete, in one transaction.
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -553,6 +562,7 @@ func (s *Storage) FlushHistory(userID int64) error {
 
 // MarkAllAsRead updates all user entries to the read status.
 func (s *Storage) MarkAllAsRead(userID int64) error {
+	defer s.InvalidateReederSources(userID)
 	query := `UPDATE entries SET status=$1, changed_at=CURRENT_TIMESTAMP WHERE user_id=$2 AND status=$3`
 	result, err := s.db.Exec(query, model.EntryStatusRead, userID, model.EntryStatusUnread)
 	if err != nil {
@@ -570,6 +580,7 @@ func (s *Storage) MarkAllAsRead(userID int64) error {
 
 // MarkAllAsReadBeforeDate updates all user entries to the read status before the given date.
 func (s *Storage) MarkAllAsReadBeforeDate(userID int64, before time.Time) error {
+	defer s.InvalidateReederSources(userID)
 	query := `
 		UPDATE
 			entries
@@ -596,6 +607,7 @@ func (s *Storage) MarkAllAsReadBeforeDate(userID int64, before time.Time) error 
 // visible in the global unread view, i.e. those belonging to a feed and a
 // category that are both not hidden globally.
 func (s *Storage) MarkGloballyVisibleFeedsAsRead(userID int64) error {
+	defer s.InvalidateReederSources(userID)
 	query := `
 		UPDATE
 			entries
@@ -628,6 +640,7 @@ func (s *Storage) MarkGloballyVisibleFeedsAsRead(userID int64) error {
 
 // MarkFeedAsRead updates all feed entries to the read status.
 func (s *Storage) MarkFeedAsRead(userID, feedID int64, before time.Time) error {
+	defer s.InvalidateReederSources(userID)
 	query := `
 		UPDATE
 			entries
@@ -655,6 +668,7 @@ func (s *Storage) MarkFeedAsRead(userID, feedID int64, before time.Time) error {
 
 // MarkCategoryAsRead updates all category entries to the read status.
 func (s *Storage) MarkCategoryAsRead(userID, categoryID int64, before time.Time) error {
+	defer s.InvalidateReederSources(userID)
 	query := `
 		UPDATE
 			entries

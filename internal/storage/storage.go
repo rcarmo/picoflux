@@ -9,17 +9,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 )
 
 // Storage handles all operations related to the database.
 type Storage struct {
 	db *sql.DB
+
+	reederSourcesMu    sync.Mutex
+	reederSourcesCache map[int64]reederSourcesCacheEntry
 }
 
 // NewStorage returns a new Storage.
 func NewStorage(db *sql.DB) *Storage {
-	return &Storage{db}
+	return &Storage{db: db, reederSourcesCache: make(map[int64]reederSourcesCacheEntry)}
 }
 
 // DatabaseVersion returns the version of the database which is in use.

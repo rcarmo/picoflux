@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -100,5 +101,16 @@ func (h *handler) showReederSources(w http.ResponseWriter, r *http.Request) {
 
 	view := view.New(h.tpl, r)
 	view.Set("sources", sources)
-	response.HTML(w, r, view.Render("reeder_sources"))
+	body := view.Render("reeder_sources")
+	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(body))
+	builder := response.NewBuilder(w, r).
+		WithHeader("ETag", etag).
+		WithHeader("Cache-Control", "private, no-cache, must-revalidate")
+	if r.Header.Get("If-None-Match") == etag {
+		builder.WithStatus(http.StatusNotModified).Write()
+		return
+	}
+	builder.WithHeader("Content-Type", "text/html; charset=utf-8").
+		WithBodyAsBytes(body).
+		Write()
 }

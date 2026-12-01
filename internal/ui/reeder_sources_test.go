@@ -139,6 +139,18 @@ func TestShowReederSourcesRendersFragment(t *testing.T) {
 	if !strings.Contains(historyRes.Body.String(), `data-filter="history"`) || !strings.Contains(historyRes.Body.String(), `href="/history"`) {
 		t.Errorf("history fragment lacks history marker/link: %s", historyRes.Body.String())
 	}
+	etag := historyRes.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("history fragment is missing ETag")
+	}
+	conditionalReq := httptest.NewRequest(http.MethodGet, "/reeder/sources?filter=history&scope=all", nil)
+	conditionalReq.Header.Set("If-None-Match", etag)
+	conditionalReq = conditionalReq.WithContext(context.WithValue(conditionalReq.Context(), request.WebSessionContextKey, session))
+	conditionalRes := httptest.NewRecorder()
+	(&handler{store: store, tpl: engine}).showReederSources(conditionalRes, conditionalReq)
+	if conditionalRes.Code != http.StatusNotModified || conditionalRes.Body.Len() != 0 {
+		t.Errorf("conditional fragment = %d body %d, want 304 empty", conditionalRes.Code, conditionalRes.Body.Len())
+	}
 }
 
 func formatID(id int64) string {
