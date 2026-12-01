@@ -789,11 +789,17 @@ test.describe("audit regressions", () => {
       await page.reload();
       await page.locator(".rc-row-inner").first().click();
       await expect(page).toHaveURL(/\/unread\/entry\/\d+$/);
+      let listDownloads = 0;
+      await page.route("**/unread", async route => {
+        if (route.request().headers()["x-reeder-panes"] === "list,article") listDownloads++;
+        await route.continue();
+      });
       if (trigger === "shortcut") await page.keyboard.press("a");
       else await page.locator(".rc-list form[action$='mark-all-as-read']").evaluate((form: HTMLFormElement) => form.requestSubmit());
       await expect(page).toHaveURL("/unread");
       await expect(page.locator(".rc")).toHaveAttribute("data-view", "list");
       await expect(page.locator(".rc-row")).toHaveCount(0);
+      expect(listDownloads).toBe(1);
       const fresh = await page.request.get("/unread");
       expect(await fresh.text()).not.toContain('class="rc-row');
       await page.goBack();

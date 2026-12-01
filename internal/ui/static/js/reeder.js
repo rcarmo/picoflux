@@ -147,7 +147,7 @@
         const responsePanes = nextRoot.dataset.panes === "all" ? paneNames : nextRoot.dataset.panes?.split(",").filter(name => paneNames.includes(name)) || paneNames;
         const requiredPanes = nextRoot.dataset.panes || "all";
         if (requiredPanes !== "all" && (currentNavigationPanes || []).some(name => !responsePanes.includes(name))) throw new Error("incomplete Reeder pane response");
-        const preserveRetainedList = retainedListURL && (requestMutationRevision !== retainedListMutationRevision || retainedListPendingWrites > 0) && sameSourceState(sourceStateForURL(retainedListURL), sourceStateForURL(url));
+        const preserveRetainedList = retainedListURL === url && (requestMutationRevision !== retainedListMutationRevision || retainedListPendingWrites > 0);
         const replacements = responsePanes.filter(name => name !== "list" || !preserveRetainedList).map(name => {
             const current = pane(name), next = pane(name, doc);
             if (!current || !next) throw new Error("missing pane");
@@ -158,18 +158,20 @@
             if (name === "list" && syncListPane(current, next)) { continue; }
             if (current.innerHTML !== next.innerHTML) current.replaceWith(next);
         }
-        if (nextRoot.dataset.rowEntryId && requestMutationRevision === retainedListMutationRevision && retainedListPendingWrites === 0) {
+        if (nextRoot.dataset.rowEntryId) {
             const row = document.querySelector(`.rc-row[data-entry-id="${window.CSS.escape(nextRoot.dataset.rowEntryId)}"]`);
             if (row) {
                 document.querySelectorAll(".rc-row.selected").forEach(item => item.classList.remove("selected"));
                 row.classList.add("selected");
-                row.classList.toggle("read", nextRoot.dataset.rowStatus === "read");
-                row.dataset.status = nextRoot.dataset.rowStatus;
-                const time = row.querySelector(".rc-row-time");
-                if (time) {
-                    const starred = nextRoot.dataset.rowStarred === "true";
-                    if (starred && !time.textContent.trimStart().startsWith("★")) time.prepend(document.createTextNode("★ "));
-                    else if (!starred) time.textContent = time.textContent.replace(/^\s*★\s*/, "");
+                if (requestMutationRevision === retainedListMutationRevision && retainedListPendingWrites === 0) {
+                    row.classList.toggle("read", nextRoot.dataset.rowStatus === "read");
+                    row.dataset.status = nextRoot.dataset.rowStatus;
+                    const time = row.querySelector(".rc-row-time");
+                    if (time) {
+                        const starred = nextRoot.dataset.rowStarred === "true";
+                        if (starred && !time.textContent.trimStart().startsWith("★")) time.prepend(document.createTextNode("★ "));
+                        else if (!starred) time.textContent = time.textContent.replace(/^\s*★\s*/, "");
+                    }
                 }
             }
         }
@@ -232,7 +234,8 @@
     }
 
     function beginRetainedListWrite() {
-        const write = {generation:navigationGeneration, renderedURL, revision:++retainedListMutationRevision, fresh:false, unknown:false};
+        const write = {generation:navigationGeneration, renderedURL, unknown:false};
+        retainedListMutationRevision++;
         retainedListPendingWrites++;
         retainedListDirty = true;
         return write;
@@ -256,11 +259,6 @@
         retainedListMutationRevision++;
         retainedListDirty = true;
         const navigated = write.generation !== navigationGeneration || write.renderedURL !== renderedURL;
-        const canPublishFresh = write.fresh && navigated && write.revision === retainedListMutationRevision && retainedListPendingWrites === 0 && !retainedListReconcileAfterWrites;
-        if (canPublishFresh) {
-            retainedListDirty = false;
-            return;
-        }
         if (navigated) {
             retainedListReconcileAfterWrites = true;
             retainedListReconcileAttempts = Math.max(retainedListReconcileAttempts, write.unknown ? 3 : 1);
@@ -514,7 +512,7 @@
         const isFetchOriginal = actionPath.startsWith("/entry/download/");
         const isToggleStar = actionPath.startsWith("/entry/star/");
         const isShare = actionPath.startsWith("/entry/share/");
-        const listWrite = !isFetchOriginal && !isShare ? beginRetainedListWrite() : null;
+        let listWrite = !isFetchOriginal && !isShare ? beginRetainedListWrite() : null;
         try {
             const body = formBody(form);
             const actionHeaders = isFetchOriginal ? {"X-Csrf-Token": reederCsrf()} : {"X-Csrf-Token": reederCsrf(), "Content-Type": isToggleStar ? "application/json" : "application/x-www-form-urlencoded"};
@@ -542,10 +540,12 @@
             }
             if (actionPath.startsWith("/entry/save/")) applyEntryDelta(actionPath.match(/\/entry\/save\/(\d+)/)?.[1], {saved:true});
             if (actionPath.endsWith("/mark-all-as-read")) {
-                markRetainedListDirty();
                 const target = form.querySelector('[name="redirect_url"]')?.value || currentURL();
+                if (listWrite) {
+                    finishRetainedListWrite(listWrite);
+                    listWrite = null;
+                }
                 await navigate(target, "replace");
-                if (listWrite) listWrite.fresh = root.dataset.view === "list" && !retainedListDirty;
                 window.dispatchEvent(new CustomEvent("picoflux:reeder:mark-all-complete"));
                 return;
             }
