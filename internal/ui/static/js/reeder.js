@@ -159,7 +159,7 @@
         if (row && status) row.classList.toggle("read", status === "read");
         form.querySelector('[name="status"]').value = status === "read" ? "unread" : "read";
         const button = form.querySelector("button");
-        if (button) button.classList.toggle("on", status !== "read");
+        if (button) { button.classList.toggle("on", status !== "read"); button.setAttribute("aria-label", status === "read" ? "Mark as unread" : "Mark as read"); }
     }
 
     async function submitPaneAction(form) {
@@ -685,7 +685,7 @@
     function navigateFilter(filter) { const selector={starred:".rc-filter a[aria-label*='Star']",unread:".rc-filter a[aria-label*='Unread']",all:".rc-filter a[aria-label*='All']"}[filter];clickSelector(selector); }
     function currentEntryAction(action) { const row=document.querySelector(".rc-row.selected")||document.querySelector(".rc-row"); if(!row)return; if(action==="read")toggleRead(row);if(action==="star")toggleStar(row);if(action==="save")saveLater(row); }
     function moveSource(delta) { const sources=[...document.querySelectorAll(".rc-source-list .rc-src")],index=sources.findIndex(x=>x.classList.contains("selected")),target=sources[(index+delta+sources.length)%sources.length];if(target)window.picofluxReederNavigate(target.href); }
-    function readerToggle(){const form=document.querySelector("form[action*='/entry/download/']");if(form)form.requestSubmit()}
+    function readerToggle(){const form=document.querySelector("form[action*='/entry/download/']");if(form)submitPaneAction(form)}
     function isTyping(event){return event.target.closest("input,textarea,select,[contenteditable=true]")}
     document.addEventListener("keydown",event=>{
         if(isTyping(event))return;

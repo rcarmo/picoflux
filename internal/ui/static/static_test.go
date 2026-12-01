@@ -156,6 +156,31 @@ func relativeLuminance(color string) float64 {
 	return 0.2126*channels[0] + 0.7152*channels[1] + 0.0722*channels[2]
 }
 
+func TestReederS5RecoveryIsCSPAndMutationSafe(t *testing.T) {
+	if err := GenerateJavascriptBundles(false); err != nil {
+		t.Fatal(err)
+	}
+	data := JavascriptBundles["app.js"].Data
+	for _, forbidden := range [][]byte{
+		[]byte(`location.assign(form.action)`),
+		[]byte(`data.rcPull`),
+		[]byte(`data.gestures`),
+	} {
+		if bytes.Contains(data, forbidden) {
+			t.Errorf("bundle contains stale mutation/cache pattern %q", forbidden)
+		}
+	}
+	for _, required := range [][]byte{
+		[]byte("new WeakSet"),
+		[]byte("picoflux:reeder:before-navigate"),
+		[]byte(`data-nav=`),
+	} {
+		if !bytes.Contains(data, required) {
+			t.Errorf("bundle missing %q", required)
+		}
+	}
+}
+
 func TestReederJavascriptBundleUsesSharedPolicyHook(t *testing.T) {
 	if err := GenerateJavascriptBundles(false); err != nil {
 		t.Fatalf("GenerateJavascriptBundles() error: %v", err)
