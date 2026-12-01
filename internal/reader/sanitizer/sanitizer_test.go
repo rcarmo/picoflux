@@ -1074,3 +1074,11 @@ func TestDeeplyNestedpage(t *testing.T) {
 		t.Errorf(`Wrong output: "%s" != "%s"`, "", output)
 	}
 }
+
+func TestSanitizeAttributeScratchDoesNotLeakAcrossNodes(t *testing.T) {
+	input := `<p><a href="/first" title="a &amp; b">one</a><a title="discard">two</a><img src="/last.png" alt="last"><em>three</em></p>`
+	want := `<p><a href="https://example.org/first" title="a &amp; b" rel="noopener noreferrer" referrerpolicy="no-referrer" target="_blank">one</a>two<img src="https://example.org/last.png" alt="last" loading="lazy"><em>three</em></p>`
+	if got := sanitizeHTMLWithDefaultOptions("https://example.org/", input); got != want {
+		t.Errorf("got %s\nwant %s", got, want)
+	}
+}

@@ -12,12 +12,15 @@ import (
 	"miniflux.app/v2/internal/urllib"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/andybalholm/cascadia"
 	"golang.org/x/net/html"
 )
 
 const defaultTagsToScore = "section,h2,h3,h4,h5,h6,p,td,pre,div"
 
 var (
+	codeBlockMatcher = cascadia.MustCompile("pre,code")
+
 	strongCandidatesToRemove  = [...]string{"popupbody", "-ad", "g-plus"}
 	maybeCandidateToRemove    = [...]string{"and", "article", "body", "column", "main", "shadow", "content"}
 	unlikelyCandidateToRemove = [...]string{"banner", "breadcrumbs", "combx", "comment", "community", "cover-wrap", "disqus", "extra", "foot", "header", "legends", "menu", "modal", "related", "remark", "replies", "rss", "shoutbox", "sidebar", "skyscraper", "social", "sponsor", "supplemental", "ad-break", "agegate", "pagination", "pager", "popup", "yom-remote"}
@@ -223,14 +226,15 @@ func removeUnlikelyCandidates(document *goquery.Document) {
 			continue
 		}
 
-		// Don't remove elements within code blocks (pre or code tags)
-		if s.Closest("pre,code").Length() > 0 {
+		class, hasClass := s.Attr("class")
+		id, hasID := s.Attr("id")
+		if !(hasClass && shouldRemoveCandidate(class) || hasID && shouldRemoveCandidate(id)) {
 			continue
 		}
 
-		if class, ok := s.Attr("class"); ok && shouldRemoveCandidate(class) {
-			s.Remove()
-		} else if id, ok := s.Attr("id"); ok && shouldRemoveCandidate(id) {
+		// Check ancestors only for candidates we'd otherwise remove. Keep
+		// code blocks and their descendants, regardless of their classes.
+		if s.ClosestMatcher(codeBlockMatcher).Length() == 0 {
 			s.Remove()
 		}
 	}

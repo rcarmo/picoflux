@@ -67,10 +67,16 @@ button.link {
     letter-spacing: -0.015em;
 }
 
-/* Reduce chrome and color noise in lists. */
+/* Fit more entries on screen without shrinking the text or controls. */
 .items .item {
-    padding-top: 1.1rem;
-    padding-bottom: 1.1rem;
+    padding-block: 0.7rem;
+    margin-bottom: 0.75rem;
+}
+
+/* Read rows already collapse in the unread list; don't pad them back out. */
+.hide-read-items .item-status-read:not(.current-item) {
+    padding-block: 0;
+    margin-bottom: 0.4rem;
 }
 
 .item-meta,
@@ -97,11 +103,28 @@ button.link {
     margin-right: auto;
 }
 
+.entry header h1 {
+    margin-bottom: 1rem;
+}
+
+.entry-meta,
+.entry-actions {
+    margin-bottom: 0.75rem;
+}
+
+.entry-content {
+    padding-top: 0.6rem;
+}
+
 .entry-content,
 .entry-content p,
 .entry-content li {
     font-size: 1.12rem;
-    line-height: 1.72;
+    line-height: 1.65;
+}
+
+.entry-content p {
+    margin-block: 0.45rem 0.65rem;
 }
 
 .entry-content blockquote {
@@ -138,6 +161,10 @@ button.link {
 /* Larger, high-contrast navigation targets for tablet/e-reader use. */
 .pagination {
     gap: 0.75rem;
+}
+
+.pagination-entry-bottom {
+    margin-top: 1.5rem;
 }
 
 .pagination-prev,
@@ -181,7 +208,7 @@ button.link {
     .entry-content p,
     .entry-content li {
         font-size: 1.16rem;
-        line-height: 1.78;
+        line-height: 1.68;
     }
 
     .pagination {

@@ -42,7 +42,11 @@ func (f *funcMap) Map() template.FuncMap {
 	for filename, bundle := range static.BinaryBundles {
 		f.iconPaths[filename] = f.basePath + "/icon/" + bundle.Checksum + "/" + filename
 	}
+	// The sprite is a trusted, embedded asset. Keep its markup in the page
+	// so button icons don't depend on external SVG references.
+	iconSprite := template.HTML(static.BinaryBundles["sprite.svg"].Data)
 	return template.FuncMap{
+		"iconSprite":     func() template.HTML { return iconSprite },
 		"contains":       strings.Contains,
 		"csp":            csp,
 		"startsWith":     strings.HasPrefix,
@@ -117,7 +121,7 @@ func (f *funcMap) Map() template.FuncMap {
 			return localizedFullDate(locale.NewPrinter("en_US"), tz, t)
 		},
 		"iconPath": f.iconPath,
-		"icon":     f.iconFunc(),
+		"icon":     icon,
 		"nonce": func() string {
 			return crypto.GenerateRandomStringHex(16)
 		},
@@ -186,15 +190,10 @@ func (f *funcMap) iconPath(filename string) string {
 	return f.iconPaths[filename]
 }
 
-func (f *funcMap) iconFunc() func(string) template.HTML {
-	// Concatenation is used instead of fmt.Sprintf,
-	// as it's much faster, and this function is called
-	// a bunch of times per feed item on the main page.
-	prefix := `<svg class="icon" aria-hidden="true"><use href="` + f.iconPath("sprite.svg") + `#icon-`
-	const suffix = `"/></svg>`
-	return func(iconName string) template.HTML {
-		return template.HTML(prefix + iconName + suffix)
-	}
+func icon(iconName string) template.HTML {
+	// xlink:href supports older SVG implementations used by some e-readers.
+	ref := "#icon-" + iconName
+	return template.HTML(`<svg class="icon" aria-hidden="true" focusable="false"><use href="` + ref + `" xlink:href="` + ref + `"/></svg>`)
 }
 
 func entryExcerpt(htmlDocument string, n int) string {

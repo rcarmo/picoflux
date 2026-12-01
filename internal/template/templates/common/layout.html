@@ -90,6 +90,8 @@
         data-reeder-mark-read-on-view="{{ .user.MarkReadOnView }}"
     {{ end }}>
 
+    <div class="icon-sprite" aria-hidden="true">{{ iconSprite }}</div>
+
     {{ if eq .theme "reeder" }}
         {{ if .flashSuccessMessage }}<div role="alert" class="flash-message alert alert-success">{{ .flashSuccessMessage }}</div>{{ end }}
         {{ if .flashErrorMessage }}<div role="alert" class="flash-error-message alert alert-error">{{ .flashErrorMessage }}</div>{{ end }}
@@ -226,11 +228,11 @@
         </div>
     </dialog>
 
-    <template id="icon-read">{{ icon "read" }}</template>
-    <template id="icon-unread">{{ icon "unread" }}</template>
-    <template id="icon-star">{{ icon "star" }}</template>
-    <template id="icon-unstar">{{ icon "unstar" }}</template>
-    <template id="icon-save">{{ icon "save" }}</template>
+    <template id="icon-template-read">{{ icon "read" }}</template>
+    <template id="icon-template-unread">{{ icon "unread" }}</template>
+    <template id="icon-template-star">{{ icon "star" }}</template>
+    <template id="icon-template-unstar">{{ icon "unstar" }}</template>
+    <template id="icon-template-save">{{ icon "save" }}</template>
 </body>
 </html>
 {{ end }}

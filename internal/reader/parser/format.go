@@ -22,7 +22,10 @@ const (
 	FormatUnknown = "unknown"
 )
 
-const maxTokensToConsider = uint(50)
+const (
+	maxTokensToConsider = 50
+	maxXMLProbeBytes    = 4 << 10
+)
 
 // DetectFeedFormat tries to guess the feed format from input data.
 func DetectFeedFormat(r io.ReadSeeker) (string, string) {
@@ -33,16 +36,28 @@ func DetectFeedFormat(r io.ReadSeeker) (string, string) {
 		return FormatJSON, ""
 	}
 
+	// Most feeds have a UTF-8 prolog and a root element near the start.
+	// Detect their format without making a full-document copy just to sniff it.
 	r.Seek(0, io.SeekStart)
-	decoder := rxml.NewXMLDecoder(r)
+	probe := xml.NewDecoder(io.LimitReader(r, maxXMLProbeBytes))
+	probe.Entity = xml.HTMLEntity
+	probe.Strict = false
+	if format, version := detectXMLFormat(probe); format != FormatUnknown {
+		return format, version
+	}
 
-	processedTokens := uint(0)
-	for {
+	// Long prologs, legacy encodings and invalid characters still get the
+	// full tolerant decoder on the original input.
+	r.Seek(0, io.SeekStart)
+	return detectXMLFormat(rxml.NewXMLDecoder(r))
+}
+
+func detectXMLFormat(decoder *xml.Decoder) (string, string) {
+	for range maxTokensToConsider {
 		token, _ := decoder.Token()
-		if token == nil || processedTokens == maxTokensToConsider {
+		if token == nil {
 			break
 		}
-		processedTokens += 1
 
 		if element, ok := token.(xml.StartElement); ok {
 			switch element.Name.Local {

@@ -1,12 +1,45 @@
-# Performance review — October 2026
+# Picoflux performance reviews
 
-Pre-release profiling runs through scripts/test-profile.sh. Raw profiles, matching
-binaries and reports use the project-owned runs/profiles hierarchy and are deleted
-immediately after analysis. Retain concise conclusions here, not raw evidence.
-Run focused workloads with TEST_PACKAGES and benchmark flags; do not compare
-race-detector timings with production or non-race timings.
+## November 2026: feed parsing, article rendering, and SQLite writes
 
-## Measured improvement
+Compared with v0.0.15, a profile-guided pass removed redundant work in four paths. The table shows medians from five runs per revision in the back-to-back confirmation round.
+
+| Workload | Before | After | Allocation or write change |
+|---|---:|---:|---|
+| Mark 128 entries read/unread | 6.41 ms | 3.13 ms (−51.2%) | 696.2 → 128 SQLite row changes/op (−81.6%, including trigger writes) |
+| Parse three Atom/RSS fixtures | 7.58 ms | 6.91 ms (−8.9%) | 2,949,725 → 2,575,012 B/op (−12.7%) |
+| Extract article content | 6.67 ms | 6.20 ms (−7.0%) | −10.0% B/op; 62,248 → 50,822 allocs/op (−18.4%) |
+| Sanitize two HTML fixtures | 5.04 ms | 5.05 ms (no clear timing change) | −5.3% B/op; 48,723 → 47,506 allocs/op (−2.5%) |
+| Search 512 entries, returning 40 | 2.70 ms | 2.68 ms (no clear timing change) | 2,206 allocs/op on both revisions |
+
+- SQLite migration v6 replaces the full-text update trigger. Marking entries read or starred, and writing unchanged titles or bodies, no longer re-indexes text. The focused CPU profile shows FTS tokenisation, deletion, and insertion under the baseline mark path and none under the candidate path. Regression tests cover the v5 upgrade, preserving existing terms, and updating the index after a title, body, or row ID change. No index rebuild is needed.
+- Format detection now probes up to 4 KiB before falling back to the tolerant XML decoder. The probe eliminates the second full-feed buffer for ordinary Atom and RSS files; UTF-16, long prologs, and invalid-character cases still use the existing fallback. The full XML decode remains the largest parsing cost.
+- Readability reuses a compiled code-block selector and checks ancestors only for elements it might remove. Selector compilation fell from about 21% to 1% of sampled allocation objects in the extraction profile. HTML parsing is now the main allocation cost.
+- The sanitizer reuses one attribute scratch buffer per document. It still validates all attributes before emitting a tag. The HTML parse tree remains the dominant allocation source; this pass does not replace the parser or loosen filtering.
+
+### Method and reproduction
+
+The first round covered nine workloads: feed parsing, sanitizing, extraction, reading time, template rendering, e-ink conversion, encoding negotiation, SQLite marks, and SQLite search. A second round reran the changed workloads and the SQLite search control back-to-back; run order alternated by package. The first extraction run had noisy timings, so the table uses the second round. The unchanged controls do not establish throughput gains. These are local fixture benchmarks, not production latency measurements.
+
+Go 1.27.4, Linux amd64, Intel i5-1340P. Each confirmation ran with two Go workers, 800 ms per benchmark sample and CPU plus 256 KiB heap sampling. The database fixture uses 512 entries, excludes setup from benchmark timing, and toggles the same 128 statuses each iteration. `sqlite-changes/op` is SQLite `total_changes()` per operation, not a byte or WAL-size measure. The focused CPU trace includes benchmark setup and both SQLite workloads; its filtered call paths isolate the mark operation. Do not compare benchmark timings with race-detector output.
+
+Run the SQLite workloads on each revision with the same benchmark source:
+
+```sh
+GOFLAGS=-p=1 GOMAXPROCS=2 GOMEMLIMIT=900MiB MEMPROFILE_RATE=262144 \
+TEST_PACKAGES=./internal/storage PROFILE_RUN_DIR="$PWD/.profiles/sqlite-bench" \
+make test TEST_FLAGS='-run=^$$ -bench="^BenchmarkSQLite(PageMark|Search)$$" -benchmem -benchtime=800ms -count=5 -cpu=2'
+```
+
+Keep the CPU and heap profiles, cumulative CPU/allocated-byte/allocated-object reports, matching binaries, and logs in separate output directories for each run. See `AGENTS.md` for the profiling requirements. The workspace run receipts for this review are in `.profiles/hotspots/`.
+
+The full `make test` run passed in 59 packages with race detection, coverage, CPU and heap profiles, and all three cumulative reports. The pure-Go Linux amd64 executable built successfully and was verified as statically linked. The largest sampled workspace working set across these runs was 2,348 MiB, excluding reclaimable file cache; no OOM occurred.
+
+In the race suite, bcrypt fixture creation and race instrumentation remain substantial CPU costs. They do not measure feed-refresh efficiency and were left unchanged. Template parsing in the suite includes startup work; the render-only control held steady at 623 allocs/op. Remaining production candidates are full XML/HTML decoding and SQLite query/row materialisation. They need a larger mixed-traffic benchmark before altering parser or storage behavior.
+
+## October 2026: release profiling
+
+### E-ink conversion
 
 900x700 RGBA e-ink conversion, same machine/workload, two-second profiled runs:
 
