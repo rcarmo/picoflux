@@ -21,6 +21,8 @@
     --rc-accent: #c8524c;
     --rc-button-background: #b5443f;
     --rc-button-foreground: #fff;
+    --rc-interaction: #a9413d;
+    --rc-focus-ring: #a9413d;
     --rc-link: #403e3f;
     --rc-sheet-bg: #fbfaf9;
     --rc-success: #5c8f6b;
@@ -50,8 +52,8 @@
     --hr-border-color: var(--rc-hairline);
     --title-color: var(--rc-heading);
     --link-color: var(--rc-link);
-    --link-focus-color: var(--rc-button-background);
-    --link-hover-color: var(--rc-button-background);
+    --link-focus-color: var(--rc-interaction);
+    --link-hover-color: var(--rc-interaction);
     --link-visited-color: var(--rc-link);
     --header-list-border-color: var(--rc-hairline);
     --header-link-color: var(--rc-icon);
@@ -158,6 +160,8 @@
         --rc-accent: #d9645d;
         --rc-button-background: #a9413d;
         --rc-button-foreground: #fff;
+        --rc-interaction: #ff9b93;
+        --rc-focus-ring: #ff9b93;
         --rc-link: #e7e7e7;
         --rc-sheet-bg: #2a2a2a;
         --rc-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
@@ -190,6 +194,8 @@
     --rc-accent: #d9645d;
     --rc-button-background: #a9413d;
     --rc-button-foreground: #fff;
+    --rc-interaction: #ff9b93;
+    --rc-focus-ring: #ff9b93;
     --rc-link: #e7e7e7;
     --rc-sheet-bg: #2a2a2a;
     --rc-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
@@ -276,7 +282,7 @@ a:hover,
 .page-button:hover,
 .page-link:hover,
 button.link:hover {
-    color: var(--rc-button-background);
+    color: var(--rc-interaction);
 }
 
 :is(a, button, select, summary):focus-visible,
@@ -289,7 +295,7 @@ input[type="email"]:focus-visible,
 input[type="checkbox"]:focus-visible,
 input[type="radio"]:focus-visible,
 textarea:focus-visible {
-    outline: 3px solid var(--rc-button-background);
+    outline: 3px solid var(--rc-focus-ring);
     outline-offset: 3px;
     box-shadow: 0 0 0 1px var(--rc-bg);
 }
@@ -526,8 +532,9 @@ textarea:focus-visible {
     font-size: 12px;
 }
 
-.item-meta-icons li :is(a, button):hover {
-    color: var(--rc-heading);
+.item-meta-icons li :is(a, button):hover,
+.item-meta .item-meta-icons li :is(a, button):is(:focus, :focus-visible) {
+    color: var(--rc-interaction);
     background: var(--rc-pill);
 }
 
@@ -676,7 +683,7 @@ body > .page-header.entry {
 }
 
 .entry-content a:hover {
-    color: var(--rc-button-background);
+    color: var(--rc-interaction);
 }
 
 .entry-content p {
@@ -1135,6 +1142,21 @@ dialog::backdrop {
         --rc-meta-foreground: #333;
         --rc-read-title: #333;
         --rc-form-help: #333;
+        --rc-link: #000;
+        --rc-icon: #222;
+        --rc-interaction: #000;
+        --rc-focus-ring: #000;
+        --link-color: #000;
+        --link-hover-color: #000;
+        --link-focus-color: #000;
+        --entry-header-title-link-color: #000;
+    }
+
+    html a,
+    html a:hover,
+    html a:focus,
+    html .icon {
+        color: #000;
     }
 
     .header,

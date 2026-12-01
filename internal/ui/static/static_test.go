@@ -37,10 +37,16 @@ func TestReederStylesheetBundle(t *testing.T) {
 		[]byte("dialog"),
 		[]byte("--rc-meta-foreground:#575553"),
 		[]byte("--rc-button-background:#b5443f"),
+		[]byte("--rc-interaction:#a9413d"),
 		[]byte("--rc-meta-foreground:#bcbcbc"),
 		[]byte("--rc-read-title:#adadad"),
 		[]byte("--rc-button-background:#a9413d"),
+		[]byte("--rc-interaction:#ff9b93"),
+		[]byte("--rc-focus-ring:#ff9b93"),
 		[]byte(".item-status-read .item-title a{color:var(--rc-read-title)"),
+		[]byte(".item-meta .item-meta-icons li :is(a,button):is(:focus,:focus-visible){color:var(--rc-interaction)"),
+		[]byte(".entry-content a:hover{color:var(--rc-interaction)"),
+		[]byte("html a,html a:hover,html a:focus,html .icon{color:#000}"),
 		[]byte(".item-meta-icons .icon-label{position:absolute"),
 		[]byte("clip-path:inset(50%)"),
 		[]byte("input[type=text]:focus-visible"),
@@ -89,6 +95,34 @@ func TestReederFunctionalTextContrast(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if ratio := contrastRatio(test.foreground, test.background); ratio < 4.5 {
 				t.Errorf("contrast %s on %s = %.2f:1, want at least 4.5:1", test.foreground, test.background, ratio)
+			}
+		})
+	}
+}
+
+func TestReederInteractionContrast(t *testing.T) {
+	tests := []struct {
+		name       string
+		foreground string
+		background string
+		minimum    float64
+	}{
+		{"light focus ring on sheet", "#a9413d", "#fbfaf9", 3},
+		{"light article link hover", "#a9413d", "#f7f6f4", 4.5},
+		{"light focused action on pill", "#a9413d", "#e4e3e1", 4.5},
+		{"dark focus ring on sheet", "#ff9b93", "#2a2a2a", 3},
+		{"dark article link hover", "#ff9b93", "#1e1e1e", 4.5},
+		{"dark focused action on pill", "#ff9b93", "#3a3a3a", 4.5},
+		{"black focus ring on sheet", "#ff9b93", "#1c1c1c", 3},
+		{"black article link hover", "#ff9b93", "#000000", 4.5},
+		{"black focused action on selected row", "#ff9b93", "#262626", 4.5},
+		{"print links", "#000000", "#ffffff", 4.5},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if ratio := contrastRatio(test.foreground, test.background); ratio < test.minimum {
+				t.Errorf("contrast %s on %s = %.2f:1, want at least %.1f:1", test.foreground, test.background, ratio, test.minimum)
 			}
 		})
 	}
