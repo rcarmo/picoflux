@@ -76,6 +76,7 @@
     {{ if .user }}
         {{ if not .user.KeyboardShortcuts }}data-disable-keyboard-shortcuts="true"{{ end }}
         data-mark-as-read-on-view="{{ if .user.MarkReadOnView }}true{{ else }}false{{ end }}"
+        data-has-save-entry="{{ if .hasSaveEntry }}true{{ else }}false{{ end }}"
     {{ end }}>
 
     {{ if eq .theme "reeder" }}

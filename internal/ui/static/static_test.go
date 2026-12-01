@@ -170,6 +170,10 @@ func TestReederJavascriptBundleUsesSharedPolicyHook(t *testing.T) {
 		[]byte("picofluxInitializeRoot"),
 		[]byte("history.pushState"),
 		[]byte("/reeder/sources"),
+		[]byte("pointerdown"),
+		[]byte("IntersectionObserver"),
+		[]byte("rc-focus-word"),
+		[]byte("rc-lightbox"),
 	} {
 		if !bytes.Contains(bundle.Data, token) {
 			t.Errorf("app.js bundle is missing %q", token)
