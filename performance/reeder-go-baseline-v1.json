@@ -1,0 +1,40 @@
+{
+  "schema": "reeder-go-v1/51fe80a2",
+  "measured": "2026-12-01",
+  "cpu": "Intel i5-1340P, GOMAXPROCS=2",
+  "command": "make perf-reeder-go",
+  "benchmarks": {
+    "BenchmarkReederPrefixAll": {
+      "medianNS": 9887558,
+      "medianBytes": 795567,
+      "medianAllocs": 7969,
+      "maxNS": 22000000,
+      "maxBytes": 860000,
+      "maxAllocs": 8400
+    },
+    "BenchmarkReederPrefixUnread": {
+      "medianNS": 8643225,
+      "medianBytes": 795758,
+      "medianAllocs": 7975,
+      "maxNS": 17000000,
+      "maxBytes": 860000,
+      "maxAllocs": 8400
+    },
+    "BenchmarkReederSourcesWarm": {
+      "medianNS": 9141,
+      "medianBytes": 32992,
+      "medianAllocs": 4,
+      "maxNS": 20000,
+      "maxBytes": 35000,
+      "maxAllocs": 5
+    },
+    "BenchmarkReederListPaneRoute": {
+      "medianNS": 16628276,
+      "medianBytes": 6988727,
+      "medianAllocs": 41935,
+      "maxNS": 35000000,
+      "maxBytes": 7700000,
+      "maxAllocs": 45000
+    }
+  }
+}

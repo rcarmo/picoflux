@@ -8,6 +8,15 @@ createServer(async (req,res) => {
   try {
     const url = new URL(req.url, "http://localhost");
     const path = decodeURIComponent(url.pathname);
+    if (path === "/fixtures/perf.xml") {
+      const items = Array.from({length: 240}, (_, index) => {
+        const sequence = String(index + 1).padStart(3, "0");
+        const hour = String(23 - (index % 24)).padStart(2, "0");
+        return `<item><title>Performance story ${sequence}</title><link>http://127.0.0.1:8096/fixtures/reader.html?perf=${sequence}</link><guid>perf-${sequence}</guid><pubDate>Mon, 30 Nov 2026 ${hour}:00:00 GMT</pubDate><description><![CDATA[<p>Deterministic retained-list performance story ${sequence} with preview text, metadata and a stable DOM shape for pane navigation.</p>]]></description></item>`;
+      }).join("");
+      res.writeHead(200,{"content-type":"application/rss+xml"});res.end(`<?xml version="1.0"?><rss version="2.0"><channel><title>Reeder Performance Feed</title><link>http://127.0.0.1:8096/</link><description>Performance gate fixture</description>${items}</channel></rss>`);
+      return;
+    }
     if (path === "/fixtures/refresh.xml") {
       const key = url.searchParams.get("audit") || "default";
       const requestNumber = (refreshRequests.get(key) || 0) + 1;

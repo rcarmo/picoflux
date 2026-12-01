@@ -361,7 +361,7 @@ func nextPaginationLinksTo(body, marker string, id int64) bool {
 	return false
 }
 
-func newReederRouteFixture(t *testing.T) *reederRouteFixture {
+func newReederRouteFixture(t testing.TB) *reederRouteFixture {
 	t.Helper()
 	previousOptions := config.Opts
 	config.Opts = config.NewConfigOptions()
@@ -422,7 +422,7 @@ type reederRequest struct {
 	recorder *httptest.ResponseRecorder
 }
 
-func (f *reederRouteFixture) request(t *testing.T, method, target string, params map[string]string) reederRequest {
+func (f *reederRouteFixture) request(t testing.TB, method, target string, params map[string]string) reederRequest {
 	t.Helper()
 	req := httptest.NewRequest(method, target, nil)
 	for key, value := range params {

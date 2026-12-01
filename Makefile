@@ -58,6 +58,8 @@ DOCKER_PLATFORM := amd64
 	test \
 	lint \
 	e2e \
+	perf-reeder-go \
+	perf-reeder-browser \
 	lint-js \
 	integration-test \
 	clean-integration-test \
@@ -207,6 +209,20 @@ e2e: e2e-deps lint-js
 
 e2e-deps:
 	cd e2e && bun install --frozen-lockfile
+
+perf-reeder-go:
+	flock $${REEDER_HEAVY_LOCK:-/work/.locks/heavy.lock} env \
+		-u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
+		-u NO_PROXY -u no_proxy -u ALL_PROXY -u all_proxy \
+		GOMEMLIMIT=1200MiB GOMAXPROCS=2 GOFLAGS=-p=2 \
+		bash scripts/reeder-go-performance.sh
+
+perf-reeder-browser: e2e-deps
+	flock $${REEDER_HEAVY_LOCK:-/work/.locks/heavy.lock} env \
+		-u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
+		-u NO_PROXY -u no_proxy -u ALL_PROXY -u all_proxy \
+		GOMEMLIMIT=1200MiB GOMAXPROCS=2 GOFLAGS=-p=2 \
+		bash e2e/run-reeder-performance.sh
 
 lint-js: e2e-deps
 	cd e2e && bun run lint

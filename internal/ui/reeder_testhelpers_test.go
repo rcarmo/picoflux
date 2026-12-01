@@ -12,7 +12,7 @@ import (
 	"miniflux.app/v2/internal/storage"
 )
 
-func newReederUITestStore(t *testing.T) *storage.Storage {
+func newReederUITestStore(t testing.TB) *storage.Storage {
 	t.Helper()
 	db, err := database.NewConnectionPool(filepath.Join(t.TempDir(), "reeder-ui.db"), 1, 1, time.Minute)
 	if err != nil {

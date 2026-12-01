@@ -1,0 +1,49 @@
+{
+  "schema": "reeder-browser-v1/51fe80a2",
+  "measured": "2026-12-01",
+  "runs": 3,
+  "samplesPerRun": 7,
+  "fixtureRows": 100,
+  "profiles": {
+    "phone": {
+      "pane": {
+        "medianTwoRAF": 52.9,
+        "measuredP95TwoRAF": 92.8,
+        "p95TwoRAF": 150,
+        "maxLongTasks": 2,
+        "maxDroppedFrames": 4,
+        "maxWorstGap": 90,
+        "maxCLS": 0.1
+      },
+      "back": {
+        "medianTwoRAF": 58.3,
+        "measuredP95TwoRAF": 85,
+        "p95TwoRAF": 110,
+        "maxLongTasks": 2,
+        "maxDroppedFrames": 4,
+        "maxWorstGap": 90,
+        "maxCLS": 0.1
+      }
+    },
+    "tablet": {
+      "pane": {
+        "medianTwoRAF": 64.9,
+        "measuredP95TwoRAF": 101.7,
+        "p95TwoRAF": 160,
+        "maxLongTasks": 2,
+        "maxDroppedFrames": 4,
+        "maxWorstGap": 90,
+        "maxCLS": 0.5
+      },
+      "back": {
+        "medianTwoRAF": 38.7,
+        "measuredP95TwoRAF": 56.9,
+        "p95TwoRAF": 90,
+        "maxLongTasks": 2,
+        "maxDroppedFrames": 4,
+        "maxWorstGap": 90,
+        "maxCLS": 0.5
+      }
+    }
+  }
+}
