@@ -129,7 +129,7 @@
             if (current.innerHTML !== next.innerHTML) current.replaceWith(next);
         }
         if (nextRoot.dataset.rowEntryId) {
-            const row = document.querySelector(`.rc-row[data-entry-id="${CSS.escape(nextRoot.dataset.rowEntryId)}"]`);
+            const row = document.querySelector(`.rc-row[data-entry-id="${window.CSS.escape(nextRoot.dataset.rowEntryId)}"]`);
             if (row) {
                 document.querySelectorAll(".rc-row.selected").forEach(item => item.classList.remove("selected"));
                 row.classList.add("selected");
