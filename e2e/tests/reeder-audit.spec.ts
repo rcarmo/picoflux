@@ -110,6 +110,109 @@ test.describe("audit regressions", () => {
     await expect(page.locator(`.rc-src[href="/feed/${feedID}/entries/starred"]`).first()).toHaveClass(/selected/);
   });
 
+  test("browser cache isolates source fragments after an account switch", async ({ page }) => {
+    const feedURL = await setup(page);
+    const feedID = feedURL.match(/\/feed\/(\d+)/)?.[1];
+    expect(feedID).toBeTruthy();
+    const first = await page.evaluate(async () => {
+      const response = await fetch("/reeder/sources?filter=history&scope=all");
+      return {status:response.status, etag:response.headers.get("ETag"), body:await response.text()};
+    });
+    expect(first.status).toBe(200);
+    expect(first.etag).toBeTruthy();
+    expect(first.body).toContain("Design Feed");
+
+    const username = `reeder-isolation-${Date.now()}`;
+    await page.goto("/user/create");
+    await page.locator("#form-username").fill(username);
+    await page.locator("#form-password").fill("test123");
+    await page.locator("#form-confirmation").fill("test123");
+    await Promise.all([page.waitForURL("/users"), page.locator('form[action="/user/save"] button[type=submit]').click()]);
+    const csrf = await page.locator("body").getAttribute("data-csrf-token") || "";
+    await page.request.post("/logout", {form:{csrf}, maxRedirects:0});
+    await page.goto("/");
+    await page.locator("#form-username").fill(username);
+    await page.locator("#form-password").fill("test123");
+    await Promise.all([page.waitForURL(url => url.pathname !== "/"), page.locator("form button[type=submit]").click()]);
+    await setTheme(page);
+
+    const second = await page.evaluate(async () => {
+      const response = await fetch("/reeder/sources?filter=history&scope=all");
+      return {status:response.status, etag:response.headers.get("ETag"), body:await response.text()};
+    });
+    expect(second.status).toBe(200);
+    expect(second.etag).not.toBe(first.etag);
+    expect(second.body).not.toContain("Design Feed");
+
+    const foreign = await page.evaluate(async ({feedID, etag}) => {
+      const response = await fetch(`/reeder/sources?filter=history&scope=feed:${feedID}`, {headers:{"If-None-Match":etag}});
+      return {status:response.status, body:await response.text()};
+    }, {feedID:feedID!, etag:first.etag!});
+    expect(foreign.status).toBe(404);
+    expect(foreign.body).not.toContain("Design Feed");
+  });
+
+  test("source-only refresh does not bless the retained list validator", async ({ page }) => {
+    await setup(page);
+    await page.goto("/entries/all");
+    const initialValidator = await page.locator(".rc").getAttribute("data-list-validator");
+    expect(initialValidator).toBeTruthy();
+    await page.locator(".rc-row-inner").first().click();
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+
+    let sourceResponses = 0;
+    let conditionalValidator = "";
+    await page.route("**/reeder/sources?**", async route => {
+      sourceResponses++;
+      if (sourceResponses === 1) {
+        const response = await route.fetch();
+        await route.fulfill({response, headers:{...response.headers(), etag:'"source-only-newer"'}});
+        return;
+      }
+      conditionalValidator = route.request().headers()["if-none-match"] || "";
+      await route.continue();
+    });
+
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("picoflux:reeder:refresh-sources")));
+    await expect.poll(() => sourceResponses).toBe(1);
+    await page.goBack();
+    await expect.poll(() => conditionalValidator).not.toBe("");
+    expect(conditionalValidator).toBe(`"${initialValidator}"`);
+  });
+
+  test("delayed retained revalidation cannot replace another scope's sources", async ({ page }) => {
+    await setup(page);
+    await page.goto("/unread");
+    await page.locator(".rc-row-inner").first().click();
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+
+    let delayed = false;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => release = resolve);
+    let started!: () => void;
+    const startedGate = new Promise<void>(resolve => started = resolve);
+    await page.route("**/reeder/sources?**", async route => {
+      const url = new URL(route.request().url());
+      if (!delayed && url.searchParams.get("filter") === "unread") {
+        delayed = true;
+        started();
+        await gate;
+        try { await route.continue(); } catch {}
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goBack();
+    await startedGate;
+    await page.locator("[data-pane=list] [data-filter=starred]").click();
+    await expect(page).toHaveURL("/starred");
+    await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "starred");
+    release();
+    await page.waitForTimeout(500);
+    await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "starred");
+  });
+
   test("incomplete pane response falls back without mutating rendered state", async ({ page }) => {
     await setup(page);
     await page.evaluate(() => (window as any).__oldList = document.querySelector("[data-pane=list]"));

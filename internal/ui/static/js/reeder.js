@@ -196,7 +196,16 @@
         if (retainedListURL) retainedListDirty = true;
     }
 
-    function patchRetainedList(doc) {
+    function sameSourceState(left, right) {
+        return left.filter === right.filter && left.scope === right.scope;
+    }
+
+    function retainedRequestIsCurrent(generation, requestedURL, controller) {
+        return !controller.signal.aborted && generation === navigationGeneration && retainedListURL === requestedURL && sameSourceState(sourceStateForURL(renderedURL), sourceStateForURL(requestedURL));
+    }
+
+    function patchRetainedList(doc, generation, requestedURL, controller) {
+        if (!retainedRequestIsCurrent(generation, requestedURL, controller)) return false;
         const current = pane("list"), next = pane("list", doc), nextRoot = doc.querySelector(".rc[data-view]");
         if (!current || !next || !nextRoot) throw new Error("missing retained list");
         const scroll = scrollPane("list");
@@ -214,6 +223,7 @@
                 if (oldPart && newPart && oldPart.innerHTML !== newPart.innerHTML) oldPart.replaceWith(newPart.cloneNode(true));
             }
         }
+        if (!retainedRequestIsCurrent(generation, requestedURL, controller)) return false;
         if (selectedID) {
             const selected = document.querySelector(`.rc-row[data-entry-id="${window.CSS.escape(selectedID)}"]`);
             selected?.classList.add("selected");
@@ -223,16 +233,22 @@
         retainedListValidator = quotedValidator(nextRoot.dataset.listValidator) || retainedListValidator;
         window.picofluxInitializeRoot?.(root);
         window.dispatchEvent(new CustomEvent("picoflux:reeder:after-swap"));
-        requestAnimationFrame(() => { const replacementScroll = scrollPane("list"); if (replacementScroll) replacementScroll.scrollTop = top; });
+        requestAnimationFrame(() => {
+            if (!retainedRequestIsCurrent(generation, requestedURL, controller)) return;
+            const replacementScroll = scrollPane("list");
+            if (replacementScroll) replacementScroll.scrollTop = top;
+        });
+        return true;
     }
 
-    async function revalidateRetainedList() {
-        if (!retainedListURL) return;
+    async function revalidateRetainedList(expectedGeneration = navigationGeneration) {
+        if (!retainedListURL || expectedGeneration !== navigationGeneration) return;
         retainedListController?.abort();
         const controller = new AbortController();
         retainedListController = controller;
         const state = sourceStateForURL(retainedListURL);
         const requestedURL = retainedListURL;
+        const isCurrent = () => retainedRequestIsCurrent(expectedGeneration, requestedURL, controller);
         try {
             if (!retainedListDirty) {
                 const fragmentPath = document.body.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
@@ -240,24 +256,30 @@
                 const headers = {"X-Requested-With":"XMLHttpRequest"};
                 if (retainedListValidator) headers["If-None-Match"] = retainedListValidator;
                 const check = await fetch(`${fragmentPath}/reeder/sources?${params}`, {credentials:"same-origin", headers, signal:controller.signal});
+                if (!isCurrent()) return;
                 if (check.status === 304) {
                     retainedListValidatedAt = Date.now();
                     return;
                 }
                 if (!check.ok) throw new Error(`HTTP ${check.status}`);
-                retainedListValidator = check.headers.get("ETag") || retainedListValidator;
-                const sourceDoc = parseDocument(await check.text());
+                const sourceHTML = await check.text();
+                if (!isCurrent()) return;
+                const sourceDoc = parseDocument(sourceHTML);
                 const nextSources = sourceDoc.querySelector(".rc-source-list");
                 const currentSources = pane("sources")?.querySelector(".rc-source-list");
-                if (nextSources && currentSources) currentSources.replaceWith(nextSources);
+                if (nextSources && currentSources?.isConnected && sameSourceState(sourceStateForURL(renderedURL), state)) currentSources.replaceWith(nextSources);
             }
+            if (!isCurrent()) return;
             const response = await fetch(requestedURL, {credentials:"same-origin", headers:{"X-Reeder-Panes":"list"}, signal:controller.signal});
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const doc = parseDocument(await response.text());
-            if (controller.signal.aborted || retainedListURL !== requestedURL) return;
-            patchRetainedList(doc);
+            if (!isCurrent() || !response.ok) {
+                if (isCurrent()) throw new Error(`HTTP ${response.status}`);
+                return;
+            }
+            const html = await response.text();
+            if (!isCurrent()) return;
+            patchRetainedList(parseDocument(html), expectedGeneration, requestedURL, controller);
         } catch (error) {
-            if (error.name !== "AbortError") {
+            if (error.name !== "AbortError" && isCurrent()) {
                 retainedListDirty = true;
                 console.error("Unable to revalidate retained Reeder list", error);
             }
@@ -266,6 +288,12 @@
 
     async function navigate(url, mode = "push", historyRestore = false) {
         const generation = ++navigationGeneration;
+        clearTimeout(sourceRefreshTimer);
+        sourceRefreshTimer = 0;
+        navigationController?.abort();
+        sourceController?.abort();
+        retainedListController?.abort();
+        mutationController?.abort();
         clearTimeout(loadingTimer);
         loadingTimer = 0;
         root.classList.remove("rc-loading");
@@ -283,9 +311,11 @@
             restoreScroll(retainedListURL);
             finishLoading(generation);
             if (retainedListDirty || Date.now() - retainedListValidatedAt > 120000) {
-                await revalidateRetainedList();
+                await revalidateRetainedList(generation);
             } else {
-                void revalidateRetainedList();
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                    if (generation === navigationGeneration && renderedURL === targetURL) void revalidateRetainedList(generation);
+                }));
             }
             return;
         }
@@ -332,25 +362,28 @@
 
     async function refreshSources(rawURL = location.href) {
         clearTimeout(sourceRefreshTimer);
+        const generation = navigationGeneration;
+        const requestedState = sourceStateForURL(rawURL);
         sourceRefreshTimer = setTimeout(async () => {
+            const isCurrent = () => generation === navigationGeneration && sameSourceState(sourceStateForURL(renderedURL), requestedState);
+            if (!isCurrent()) return;
             const sourceList = pane("sources")?.querySelector(".rc-source-list");
             if (!sourceList) return;
             const fragmentPath = document.querySelector(".rc")?.closest("body")?.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
-            const state = sourceStateForURL(rawURL);
-            const params = new URLSearchParams(state);
+            const params = new URLSearchParams(requestedState);
             try {
                 const response = await fetchDocument(`${fragmentPath}/reeder/sources?${params}`, {headers: {"X-Requested-With": "XMLHttpRequest"}}, "source");
-                if (retainedListURL && state.filter === sourceStateForURL(retainedListURL).filter && state.scope === sourceStateForURL(retainedListURL).scope) {
-                    retainedListValidator = response.headers.get("ETag") || retainedListValidator;
-                    retainedListValidatedAt = Date.now();
-                }
-                const doc = parseDocument(await response.text());
+                if (!isCurrent()) return;
+                const html = await response.text();
+                if (!isCurrent()) return;
+                const doc = parseDocument(html);
                 const next = doc.querySelector(".rc-source-list");
-                if (next) sourceList.replaceWith(next);
-                const scroll = pane("list")?.querySelector(".rc-large-title p");
-                if (scroll && next?.querySelector(".rc-src.smart .rc-count")) scroll.textContent = next.querySelector(".rc-src.smart .rc-count").textContent.trim();
+                if (next && sourceList.isConnected && isCurrent()) sourceList.replaceWith(next);
+                const count = next?.querySelector(".rc-src.smart .rc-count")?.textContent.trim();
+                const subtitle = pane("list")?.querySelector(".rc-large-title p");
+                if (count && subtitle && isCurrent()) subtitle.textContent = count;
             } catch (error) {
-                if (error.name !== "AbortError") console.error("Unable to refresh Reeder sources", error);
+                if (error.name !== "AbortError" && isCurrent()) console.error("Unable to refresh Reeder sources", error);
             }
         }, 120);
     }
@@ -400,10 +433,14 @@
 
     async function submitPaneAction(form) {
         const action = new URL(form.action, location.href);
+        const generation = navigationGeneration;
+        const mutationURL = renderedURL;
+        const mutationIsCurrent = () => generation === navigationGeneration && mutationURL === renderedURL;
         const isFetchOriginal = action.pathname.startsWith("/entry/download/");
         const isToggleStar = action.pathname.startsWith("/entry/star/");
         const isShare = action.pathname.startsWith("/entry/share/");
         try {
+            if (!isFetchOriginal && !isShare) markRetainedListDirty();
             const body = formBody(form);
             const actionHeaders = isFetchOriginal ? {"X-Csrf-Token": reederCsrf()} : {"X-Csrf-Token": reederCsrf(), "Content-Type": isToggleStar ? "application/json" : "application/x-www-form-urlencoded"};
             const response = await fetchDocument(action.href, {
@@ -411,6 +448,7 @@
                 headers: actionHeaders,
                 body: isFetchOriginal ? undefined : isToggleStar ? "{}" : body
             }, "mutation");
+            if (!mutationIsCurrent()) return;
             if (isFetchOriginal) {
                 const data = await response.json();
                 const articleBody = pane("article")?.querySelector(".rc-doc .body");
@@ -420,6 +458,7 @@
             if (action.pathname.includes("/entry/status")) updateStatusInPlace(form);
             if (action.pathname.startsWith("/entry/star/")) {
                 const data = await response.json();
+                if (!mutationIsCurrent()) return;
                 const starred = Boolean(data.starred);
                 const button = form.querySelector("button");
                 updateStarButton(button, starred);
@@ -434,12 +473,14 @@
                 return;
             }
             if (response.redirected && isShare) await navigate(response.url);
-            refreshSources();
+            if (mutationIsCurrent()) refreshSources();
         } catch (error) {
-            if (error.name !== "AbortError") console.error("Reeder action failed", error);
-            window.dispatchEvent(new CustomEvent("picoflux:reeder:toast", {detail: error.message}));
+            if (error.name !== "AbortError" && mutationIsCurrent()) {
+                console.error("Reeder action failed", error);
+                window.dispatchEvent(new CustomEvent("picoflux:reeder:toast", {detail: error.message}));
+            }
         } finally {
-            form.querySelectorAll("button[type=submit]").forEach(button => button.disabled = false);
+            if (form.isConnected) form.querySelectorAll("button[type=submit]").forEach(button => button.disabled = false);
         }
     }
 
@@ -523,7 +564,10 @@
     async function batchRead(ids, read = true, invalidate = false) {
         ids = ids.filter(Boolean);
         if (!ids.length) return;
+        const generation = navigationGeneration, mutationURL = renderedURL;
+        markRetainedListDirty();
         await postJSON("/entry/status", {entry_ids:ids, status:read ? "read" : "unread"});
+        if (generation !== navigationGeneration || mutationURL !== renderedURL) return;
         ids.forEach(id => applyEntryDelta(id, {read}));
         if (invalidate) markRetainedListDirty();
         refreshSourceCounts();
@@ -537,7 +581,10 @@
 
     async function toggleStar(row) {
         const data = rowData(row);
+        const generation = navigationGeneration, mutationURL = renderedURL;
+        markRetainedListDirty();
         const state = await postJSON(`/entry/star/${data.id}`);
+        if (generation !== navigationGeneration || mutationURL !== renderedURL) return;
         const starred = typeof state?.starred === "boolean" ? state.starred : !data.starred;
         applyEntryDelta(data.id, {starred});
         const articleStar = document.querySelector(`form[action$="/entry/star/${data.id}"] button`);
@@ -547,7 +594,10 @@
 
     async function saveLater(row) {
         const data = rowData(row);
+        const generation = navigationGeneration, mutationURL = renderedURL;
+        markRetainedListDirty();
         await postJSON(`/entry/save/${data.id}`);
+        if (generation !== navigationGeneration || mutationURL !== renderedURL) return;
         applyEntryDelta(data.id, {saved:true});
         toast("Saved for later"); haptic();
     }
@@ -930,18 +980,21 @@
 
     function refreshCurrentList(scopeOnly = false) {
         markRetainedListDirty();
+        const generation = navigationGeneration;
+        const requestedURL = renderedURL;
+        const isCurrent = () => generation === navigationGeneration && requestedURL === renderedURL;
         if (!scopeOnly) {
             const base = document.body.dataset.serviceWorkerUrl?.replace(/\/js\/.+/, "") || "";
             fetch(base + "/feeds/refresh", {method:"POST", headers:{"X-Csrf-Token":csrf()}})
-                .then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return navigate(location.href, "replace"); })
-                .then(() => toast("Up to date"), e => toast(e.message));
+                .then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); if (isCurrent()) return navigate(location.href, "replace"); })
+                .then(() => { if (isCurrent()) toast("Up to date"); }, e => { if (isCurrent()) toast(e.message); });
             return;
         }
         const current = document.querySelector(".rc-source-list .selected");
         let url = "/feeds/refresh";
         if (current?.href.includes("/feed/")) { const id=current.href.match(/\/feed\/(\d+)/)?.[1]; if(id) url=`/feed/${id}/refresh`; }
         else if (current?.href.includes("/category/")) { const id=current.href.match(/\/category\/(\d+)/)?.[1]; if(id) url=`/category/${id}/refresh`; }
-        fetch(url,{method:"POST",headers:{"X-Csrf-Token":csrf()}}).then(r=>{if(!r.ok)throw Error(`HTTP ${r.status}`);return window.picofluxReederNavigate(location.href,"replace")}).then(()=>toast("Up to date"),e=>toast(e.message));
+        fetch(url,{method:"POST",headers:{"X-Csrf-Token":csrf()}}).then(r=>{if(!r.ok)throw Error(`HTTP ${r.status}`);if(isCurrent())return window.picofluxReederNavigate(location.href,"replace")}).then(()=>{if(isCurrent())toast("Up to date")},e=>{if(isCurrent())toast(e.message)});
     }
 
     function navigateNeighbour(direction) {
