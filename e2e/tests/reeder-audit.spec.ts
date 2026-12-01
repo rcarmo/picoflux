@@ -101,6 +101,13 @@ test.describe("audit regressions", () => {
     await expect(page).toHaveURL(`/feed/${feedID}/entries/starred`);
     await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "starred");
     await expect(page.locator(`.rc-src[href="/feed/${feedID}/entries/starred"]`).first()).toHaveClass(/selected/);
+    await page.goBack();
+    await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "unread");
+    await expect(page.locator(".rc-source-list")).toHaveAttribute("data-scope", `feed:${feedID}`);
+    await expect(page.locator(`.rc-src[href="/feed/${feedID}/entries"]`).first()).toHaveClass(/selected/);
+    await page.goForward();
+    await expect(page.locator(".rc-source-list")).toHaveAttribute("data-filter", "starred");
+    await expect(page.locator(`.rc-src[href="/feed/${feedID}/entries/starred"]`).first()).toHaveClass(/selected/);
   });
 
   test("incomplete pane response falls back without mutating rendered state", async ({ page }) => {
@@ -242,6 +249,32 @@ test.describe("audit regressions", () => {
     await expect.poll(() => listScroll.evaluate(el => el.scrollTop)).toBeCloseTo(target, 0);
   });
 
+  test("deep article Back and print retain full content", async ({ page }) => {
+    await setup(page);
+    const row = page.locator(".rc-row").first();
+    await row.locator(".rc-row-inner").click();
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+    const scroll = page.locator("[data-pane=article] .rc-scroll");
+    const bodyCount = await page.locator(".rc-doc .body").evaluate(el => el.childNodes.length);
+    await scroll.evaluate(el => el.scrollTop = Math.min(30000, el.scrollHeight * .8));
+    const deep = await scroll.evaluate(el => el.scrollTop);
+    await page.goBack();
+    await page.goForward();
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeCloseTo(deep, 0);
+    await page.emulateMedia({media:"print"});
+    expect(await page.locator(".rc-doc .body").evaluate(el => el.childNodes.length)).toBe(bodyCount);
+  });
+
+  test("forced layout keeps list inside tablet viewport", async ({ page }) => {
+    await setup(page);
+    await page.setViewportSize({width:834,height:900});
+    await page.evaluate(() => localStorage.setItem("picoflux:reeder:settings", JSON.stringify({layout:"single"})));
+    await page.reload();
+    const list = await page.locator("[data-pane=list]").boundingBox();
+    expect(list?.x).toBe(0);
+    expect((list?.x || 0) + (list?.width || 0)).toBeLessThanOrEqual(834);
+  });
+
   test("history article renders from a hidden feed with no unread entries", async ({ page }) => {
     const feedURL = await setup(page);
     const ids = await page.locator(".rc-row").evaluateAll(rows => rows.map(row => Number((row as HTMLElement).dataset.entryId)).filter(Boolean));
@@ -276,6 +309,17 @@ test.describe("audit regressions", () => {
     await expect(page.locator(".entry-content")).toBeVisible();
     await expect(page.locator(".rc")).toHaveCount(0);
     await expect(page.locator("body")).not.toHaveAttribute("data-csrf-token");
+  });
+
+  test("article-only response patches selected and read row state", async ({ page }) => {
+    await setup(page);
+    const row = page.locator(".rc-row").first();
+    const id = await row.getAttribute("data-entry-id");
+    await row.locator(".rc-row-inner").click();
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+    const updated = page.locator(`.rc-row[data-entry-id="${id}"]`);
+    await expect(updated).toHaveClass(/selected/);
+    await expect(updated).toHaveClass(/read/);
   });
 
   test("Reeder article neighbours follow tied list order", async ({ page }) => {

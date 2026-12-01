@@ -14,6 +14,7 @@
     let sourceController = null;
     let sourceRefreshTimer = 0;
     let renderedURL = location.pathname + location.search;
+    let committed = null;
     let loadingTimer = 0;
     let navigationGeneration = 0;
 
@@ -48,8 +49,15 @@
         } catch (_) { /* corrupt or unavailable */ }
     }
 
+    function effectiveLayout() {
+        const preferred = document.documentElement.dataset.layoutPref || "auto";
+        return preferred !== "auto" ? preferred : innerWidth >= 1100 ? "full" : innerWidth >= 700 ? "regular" : "single";
+    }
+
     function updatePaneActivation(view, animate = false) {
-        const visible = innerWidth >= 1100 ? ["sources","list","article"] : innerWidth >= 700 ? (view === "article" ? ["list","article"] : ["sources","list"]) : [view];
+        const layout = effectiveLayout();
+        const visible = layout === "full" ? ["sources","list","article"] : layout === "regular" ? (view === "article" ? ["list","article"] : ["sources","list"]) : [view];
+        root.dataset.effectiveLayout = layout;
         for (const name of paneNames) {
             const element = pane(name);
             if (!element) continue;
@@ -64,31 +72,6 @@
                 requestAnimationFrame(end);
             }
         }
-    }
-
-    function deferArticleTail(next) {
-        const body = next.querySelector(".rc-doc .body");
-        if (!body || body.childNodes.length <= 18) return () => {};
-        const tail = [...body.childNodes].slice(18);
-        for (const node of tail) node.remove();
-        const sentinel = document.createElement("span");
-        sentinel.className = "rc-article-tail";
-        sentinel.setAttribute("aria-hidden", "true");
-        body.append(sentinel);
-        return () => {
-            const scroll = pane("article")?.querySelector(".rc-scroll");
-            const liveBody = pane("article")?.querySelector(".rc-doc .body");
-            const liveSentinel = liveBody?.querySelector(".rc-article-tail");
-            if (!scroll || !liveBody || !liveSentinel) return;
-            const observer = new IntersectionObserver(entries => {
-                if (!entries.some(entry => entry.isIntersecting)) return;
-                const chunk = tail.splice(0, 24);
-                liveSentinel.before(...chunk);
-                if (!tail.length) observer.disconnect();
-                else { observer.unobserve(liveSentinel); requestAnimationFrame(() => observer.observe(liveSentinel)); }
-            }, {root: scroll, rootMargin:"800px 0px"});
-            observer.observe(liveSentinel);
-        };
     }
 
     function paneStateSignature(element) {
@@ -128,7 +111,7 @@
         return true;
     }
 
-    function applyDocument(doc, url, mode = "push") {
+    function applyDocument(doc, url, mode = "push", state = sourceStateForURL(url)) {
         const nextRoot = doc.querySelector(".rc[data-view]");
         if (!nextRoot) throw new Error("not a Reeder response");
         const responsePanes = nextRoot.dataset.panes === "all" ? paneNames : nextRoot.dataset.panes?.split(",").filter(name => paneNames.includes(name)) || paneNames;
@@ -137,20 +120,35 @@
         const replacements = responsePanes.map(name => {
             const current = pane(name), next = pane(name, doc);
             if (!current || !next) throw new Error("missing pane");
-            return {name, current, next, after: name === "article" ? deferArticleTail(next) : () => {}};
+            return {name, current, next};
         });
         saveScroll(renderedURL);
         for (const {name, current, next} of replacements) {
-            if (name === "list" && syncListPane(current, next)) continue;
+            if (name === "list" && syncListPane(current, next)) { continue; }
             if (current.innerHTML !== next.innerHTML) current.replaceWith(next);
         }
-        for (const {after} of replacements) after();
+        if (nextRoot.dataset.rowEntryId) {
+            const row = document.querySelector(`.rc-row[data-entry-id="${CSS.escape(nextRoot.dataset.rowEntryId)}"]`);
+            if (row) {
+                document.querySelectorAll(".rc-row.selected").forEach(item => item.classList.remove("selected"));
+                row.classList.add("selected");
+                row.classList.toggle("read", nextRoot.dataset.rowStatus === "read");
+                row.dataset.status = nextRoot.dataset.rowStatus;
+                const time = row.querySelector(".rc-row-time");
+                if (time) {
+                    const starred = nextRoot.dataset.rowStarred === "true";
+                    if (starred && !time.textContent.trimStart().startsWith("★")) time.prepend(document.createTextNode("★ "));
+                    else if (!starred) time.textContent = time.textContent.replace(/^\s*★\s*/, "");
+                }
+            }
+        }
         root.dataset.view = nextRoot.dataset.view;
         updatePaneActivation(root.dataset.view, true);
         document.title = doc.title;
         if (mode === "push" && currentURL() !== url) history.pushState({reeder: true}, "", url);
         if (mode === "replace") history.replaceState({reeder: true}, "", url);
         renderedURL = url;
+        committed = {url, state, panes: responsePanes.slice()};
         window.picofluxInitializeRoot?.(root);
         window.dispatchEvent(new CustomEvent("picoflux:reeder:after-swap"));
         restoreScroll(url);
@@ -183,7 +181,7 @@
         const target = new URL(url, location.href);
         if (target.origin !== location.origin) return location.assign(target.href);
         try {
-            const beforeState = sourceStateForURL(currentURL());
+            const beforeState = committed?.state || sourceStateForURL(renderedURL);
             const targetState = sourceStateForURL(target.href);
             const targetIsEntry = target.pathname.includes("/entry/");
             const currentIsEntry = root.dataset.view === "article";
@@ -194,7 +192,7 @@
             const doc = parseDocument(await response.text());
             await new Promise(requestAnimationFrame);
             if (generation !== navigationGeneration) return;
-            applyDocument(doc, target.pathname + target.search, mode);
+            applyDocument(doc, target.pathname + target.search, mode, targetState);
             finishLoading(generation);
             if (beforeState.filter !== targetState.filter || beforeState.scope !== targetState.scope) refreshSources(target.href);
         } catch (error) {
@@ -333,6 +331,7 @@
     window.addEventListener("picoflux:reeder:refresh-sources", () => refreshSources());
     window.addEventListener("picoflux:reeder:toast", event => console.error(event.detail));
     history.replaceState({reeder: true}, "", currentURL());
+    committed = {url: renderedURL, state: sourceStateForURL(renderedURL), panes: paneNames.slice()};
     document.addEventListener("visibilitychange", () => { if (document.hidden) saveScroll(); });
     window.addEventListener("pagehide", () => saveScroll());
     restoreScroll();
