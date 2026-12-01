@@ -56,22 +56,32 @@ func TestReederSourcesCountsAndHierarchy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReederSources: %v", err)
 	}
-	if sources.Unread != 2 || sources.Starred != 2 || sources.Total != 4 {
-		t.Errorf("global counts = unread %d, starred %d, total %d; want 2, 2, 4", sources.Unread, sources.Starred, sources.Total)
+	if sources.Unread != 2 || sources.Starred != 2 || sources.History != 2 || sources.Total != 4 {
+		t.Errorf("global counts = unread %d, starred %d, history %d, total %d; want 2, 2, 2, 4", sources.Unread, sources.Starred, sources.History, sources.Total)
+	}
+	for filter, want := range map[string]int{"unread": 2, "starred": 2, "history": 2, "all": 4} {
+		if got := sources.Count(filter); got != want {
+			t.Errorf("global Count(%q) = %d, want %d", filter, got, want)
+		}
 	}
 	if len(sources.Categories) != 3 {
 		t.Fatalf("categories = %d, want 3 including empty", len(sources.Categories))
 	}
 	newsSource := categoryByTitle(t, sources, "News")
-	if newsSource.Unread != 2 || newsSource.Starred != 2 || newsSource.Total != 3 || len(newsSource.Feeds) != 2 {
-		t.Errorf("News source = %+v, want counts 2/2/3 and two feeds", newsSource)
+	if newsSource.Unread != 2 || newsSource.Starred != 2 || newsSource.History != 1 || newsSource.Total != 3 || len(newsSource.Feeds) != 2 {
+		t.Errorf("News source = %+v, want counts unread/starred/history/total 2/2/1/3 and two feeds", newsSource)
+	}
+	for filter, want := range map[string]int{"unread": 2, "starred": 2, "history": 1, "all": 3} {
+		if got := newsSource.Count(filter); got != want {
+			t.Errorf("News Count(%q) = %d, want %d", filter, got, want)
+		}
 	}
 	emptySource := categoryByTitle(t, sources, "Empty")
 	if emptySource.Total != 0 || len(emptySource.Feeds) != 0 {
 		t.Errorf("empty category = %+v", emptySource)
 	}
 	feedSource := feedByID(t, sources, feedA.ID)
-	if feedSource.Unread != 1 || feedSource.Starred != 2 || feedSource.Total != 2 || !feedSource.ParsingError {
+	if feedSource.Unread != 1 || feedSource.Starred != 2 || feedSource.History != 1 || feedSource.Total != 2 || !feedSource.ParsingError {
 		t.Errorf("feed A source = %+v", feedSource)
 	}
 
@@ -92,11 +102,26 @@ func TestReederSourcesCountsAndHierarchy(t *testing.T) {
 	if sources.Unread != 2 {
 		t.Errorf("global unread = %d, want 2 excluding hidden category", sources.Unread)
 	}
-	if sources.Starred != 3 || sources.Total != 5 {
-		t.Errorf("global all/starred = %d/%d, want 5/3", sources.Total, sources.Starred)
+	if sources.Starred != 3 || sources.History != 2 || sources.Total != 5 {
+		t.Errorf("global all/starred/history = %d/%d/%d, want 5/3/2", sources.Total, sources.Starred, sources.History)
 	}
-	if got := categoryByTitle(t, sources, "Hidden Folder"); got.Unread != 1 {
-		t.Errorf("hidden folder unread = %d, want 1 for per-folder count", got.Unread)
+	if got := categoryByTitle(t, sources, "Hidden Folder"); got.Unread != 1 || got.History != 0 {
+		t.Errorf("hidden folder unread/history = %d/%d, want 1/0 for per-folder counts", got.Unread, got.History)
+	}
+
+	allUnread := insertEntry(t, store, user, hiddenFeed, "hidden-unread-2", "Hidden unread 2", "body", now)
+	if err := store.SetEntriesStatus(user.ID, []int64{aRead.ID, cEntryID(t, store, user, feedC)}, model.EntryStatusUnread); err != nil {
+		t.Fatalf("restore visible reads as unread: %v", err)
+	}
+	if allUnread.ID == 0 {
+		t.Fatal("hidden unread fixture missing")
+	}
+	sources, err = store.ReederSources(user.ID)
+	if err != nil {
+		t.Fatalf("ReederSources all-unread: %v", err)
+	}
+	if sources.Unread != 4 || sources.History != 0 || sources.Count("history") != 0 {
+		t.Errorf("all-unread global counts = unread %d history %d Count(history) %d, want 4,0,0", sources.Unread, sources.History, sources.Count("history"))
 	}
 }
 

@@ -54,6 +54,7 @@ func (s *Storage) ReederSources(userID int64) (*model.ReederSources, error) {
 			c.hide_globally,
 			coalesce(sum(CASE WHEN e.status = $2 THEN 1 ELSE 0 END), 0) AS unread_count,
 			coalesce(sum(CASE WHEN e.starred = 1 THEN 1 ELSE 0 END), 0) AS starred_count,
+			coalesce(sum(CASE WHEN e.status = $3 THEN 1 ELSE 0 END), 0) AS history_count,
 			count(e.id) AS total_count
 		FROM feeds f
 		LEFT JOIN feed_icons fi ON fi.feed_id = f.id
@@ -62,7 +63,7 @@ func (s *Storage) ReederSources(userID int64) (*model.ReederSources, error) {
 		LEFT JOIN entries e ON e.feed_id = f.id AND e.user_id = f.user_id
 		WHERE f.user_id = $1
 		GROUP BY f.id, f.category_id, f.title, fi.icon_id, i.external_id, f.parsing_error_count, f.hide_globally, c.hide_globally
-		ORDER BY f.title, f.id`, userID, model.EntryStatusUnread)
+		ORDER BY f.title, f.id`, userID, model.EntryStatusUnread, model.EntryStatusRead)
 	if err != nil {
 		return nil, fmt.Errorf("store: unable to fetch Reeder feeds: %w", err)
 	}
@@ -85,6 +86,7 @@ func (s *Storage) ReederSources(userID int64) (*model.ReederSources, error) {
 			&categoryHidden,
 			&feed.Unread,
 			&feed.Starred,
+			&feed.History,
 			&feed.Total,
 		); err != nil {
 			return nil, fmt.Errorf("store: unable to scan Reeder feed: %w", err)
@@ -102,12 +104,14 @@ func (s *Storage) ReederSources(userID int64) (*model.ReederSources, error) {
 			sources.Unread += feed.Unread
 		}
 		sources.Starred += feed.Starred
+		sources.History += feed.History
 		sources.Total += feed.Total
 		if categoryIndex, ok := categoryIndexes[feed.CategoryID]; ok {
 			category := &sources.Categories[categoryIndex]
 			category.Feeds = append(category.Feeds, feed)
 			category.Unread += feed.Unread
 			category.Starred += feed.Starred
+			category.History += feed.History
 			category.Total += feed.Total
 		}
 	}

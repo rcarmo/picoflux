@@ -48,6 +48,28 @@ func TestShowReederSourcesValidatesFilterAndScope(t *testing.T) {
 	}
 }
 
+func TestReederHistoryBadgeExcludesHiddenUnreadEntries(t *testing.T) {
+	fixture := newReederRouteFixture(t)
+	fixture.feed.HideGlobally = true
+	if err := fixture.store.UpdateFeed(fixture.feed); err != nil {
+		t.Fatalf("hide feed: %v", err)
+	}
+	page := fixture.request(t, http.MethodGet, "/reeder/sources?filter=history&scope=all", nil)
+	fixture.h.showReederSources(page.recorder, page.request)
+	if page.recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d; body=%s", page.recorder.Code, page.recorder.Body.String())
+	}
+	if !strings.Contains(page.recorder.Body.String(), `class="rc-src smart selected" href="/history"`) {
+		t.Fatalf("history source link missing: %s", page.recorder.Body.String())
+	}
+	body := page.recorder.Body.String()
+	start := strings.Index(body, `class="rc-src smart selected"`)
+	end := strings.Index(body[start:], "</a>")
+	if start < 0 || end < 0 || !strings.Contains(body[start:start+end], `<span class="rc-count">0</span>`) {
+		t.Fatalf("hidden all-unread fixture history badge was not 0: %s", body)
+	}
+}
+
 func TestParseReederSourcesFilterAcceptsHistory(t *testing.T) {
 	for _, filter := range []string{"unread", "starred", "all", "history"} {
 		got, err := parseReederSourcesFilter(filter)

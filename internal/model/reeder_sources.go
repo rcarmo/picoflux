@@ -20,6 +20,7 @@ type ReederFeed struct {
 	ParsingError   bool
 	Unread         int
 	Starred        int
+	History        int
 	Total          int
 }
 
@@ -31,7 +32,7 @@ func (f ReederFeed) Count(filter string) int {
 	case "all":
 		return f.Total
 	case "history":
-		return f.Total - f.Unread
+		return f.History
 	default:
 		return f.Unread
 	}
@@ -43,6 +44,7 @@ type ReederCategory struct {
 	Title   string
 	Unread  int
 	Starred int
+	History int
 	Total   int
 	Feeds   []ReederFeed
 }
@@ -55,7 +57,7 @@ func (c ReederCategory) Count(filter string) int {
 	case "all":
 		return c.Total
 	case "history":
-		return c.Total - c.Unread
+		return c.History
 	default:
 		return c.Unread
 	}
@@ -69,6 +71,7 @@ type ReederSources struct {
 	ScopeID    int64
 	Unread     int
 	Starred    int
+	History    int
 	Total      int
 	Categories []ReederCategory
 	Feeds      []ReederFeed
@@ -82,7 +85,7 @@ func (s ReederSources) Count(filter string) int {
 	case "all":
 		return s.Total
 	case "history":
-		return s.Total - s.Unread
+		return s.History
 	default:
 		return s.Unread
 	}
