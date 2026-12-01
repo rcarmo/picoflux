@@ -25,6 +25,7 @@ type EntryQueryBuilder struct {
 	fetchEnclosures bool
 	excludeContent  bool
 	contentPrefix   int
+	rankedSearch    bool
 }
 
 // WithEnclosures fetches enclosures for each entry.
@@ -58,6 +59,7 @@ func (e *EntryQueryBuilder) WithContentPrefix(n int) *EntryQueryBuilder {
 // WithSearchQuery adds full-text search query to the condition.
 func (e *EntryQueryBuilder) WithSearchQuery(query string) *EntryQueryBuilder {
 	if query != "" {
+		e.rankedSearch = true
 		nArgs := len(e.args) + 1
 		// Restrict to entries matching the FTS5 index.
 		e.conditions = append(e.conditions,
@@ -383,7 +385,7 @@ func (e *EntryQueryBuilder) fetchEntries(withCount bool) (model.Entries, int, er
 	// Prefix requests are used for Reeder list pages. Narrow and paginate the
 	// row set before reading content or joining the wide payload. This keeps
 	// SQLite's page sort off the multi-kilobyte content column.
-	if e.contentPrefix > 0 && e.limit > 0 {
+	if e.contentPrefix > 0 && e.limit > 0 && !e.rankedSearch {
 		ordering := strings.Join(e.sortExpressions, ", ")
 		if ordering == "" {
 			ordering = "e.id ASC"
