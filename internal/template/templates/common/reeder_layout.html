@@ -71,7 +71,7 @@
                 <h1>{{ .entry.Title }}</h1>
                 <p class="byline">{{ if .entry.Author }}{{ .entry.Author }} · {{ end }}<a href="{{ routePath "/feed/%d/entries" .entry.Feed.ID }}">{{ .entry.Feed.Title }}</a></p>
             </header>
-            {{ $article := reederArticle .entry }}{{ with $article.Thumbnail }}<img tabindex="0" role="button" aria-label="Enlarge image" class="rc-hero" src="{{ . }}" width="1200" height="600" loading="lazy" decoding="async" alt="{{ $article.ThumbnailAlt }}">{{ end }}
+            {{ $article := reederArticle .entry }}{{ with $article.Thumbnail }}<img tabindex="0" role="button" aria-label="Enlarge image" class="rc-hero" src="{{ . }}" loading="lazy" decoding="async" alt="{{ $article.ThumbnailAlt }}">{{ end }}
             <div class="body" dir="auto" {{ with or .entry.Language .entry.Feed.Language }}lang="{{ . }}"{{ end }}>{{ safeHTML (proxyFilter $article.Body) }}</div>
             {{ if .entry.Enclosures }}
             <details class="entry-enclosures"><summary>{{ t "page.entry.attachments" }} ({{ len .entry.Enclosures }})</summary>{{ range .entry.Enclosures }}{{ if ne .URL "" }}<div class="entry-enclosure"><a href="{{ .URL | untrustedURL }}">{{ .URL }}</a></div>{{ end }}{{ end }}</details>

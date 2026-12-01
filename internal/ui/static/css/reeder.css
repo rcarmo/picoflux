@@ -1379,7 +1379,7 @@ body:has(> .rc) {
 .rc-doc { max-width: 668px; margin: 0 auto; padding: 42px 28px 36px; }
 .rc-doc .dateline, .rc-doc .byline { margin: 0; color: var(--rc-meta-foreground); font-family: var(--rc-font); font-size: 12px; line-height: 1.4; letter-spacing: .02em; text-transform: uppercase; }
 .rc-doc h1 { margin: 8px 0 6px; color: var(--rc-heading); font-size: var(--rc-fs-article-title); line-height: 1.14; font-weight: 720; }
-.rc-hero { display: block; width: calc(100% + 56px); height: auto; max-height: 520px; margin: 40px -28px 26px; object-fit: cover; border-radius: 0; }
+.rc-hero { display: block; width: calc(100% + 56px); height: auto; aspect-ratio: 2 / 1; max-height: 520px; margin: 40px -28px 26px; object-fit: cover; border-radius: 0; }
 .rc-doc .body { color: var(--rc-text); font-family: var(--rc-font-article); font-size: var(--rc-fs-body); line-height: var(--rc-lh-body); overflow-wrap: break-word; }
 .rc-doc .body p { margin: 0 0 1em; }
 .rc-doc .body h2, .rc-doc .body h3 { color: var(--rc-heading); line-height: 1.25; }
