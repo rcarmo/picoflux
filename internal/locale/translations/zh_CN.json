@@ -1,5 +1,6 @@
 {
     "reeder.sources.folders": "文件夹",
+    "reeder.pagination": "分页导航",
     "alert.no_entry": "没有文章。",
     "date.full": "%[4]d年%s%[3]d日，%[1]s",
     "date.today": "今天",

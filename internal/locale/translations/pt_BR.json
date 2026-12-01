@@ -1,5 +1,6 @@
 {
     "reeder.sources.folders": "Pastas",
+    "reeder.pagination": "Navegação entre páginas",
     "alert.no_entry": "Não há artigos.",
     "date.full": "%s, %d de %s de %d",
     "date.today": "Hoje",

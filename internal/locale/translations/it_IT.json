@@ -1,5 +1,6 @@
 {
     "reeder.sources.folders": "Cartelle",
+    "reeder.pagination": "Navigazione tra le pagine",
     "alert.no_entry": "Non ci sono articoli.",
     "date.full": "%s %d %s %d",
     "date.today": "Oggi",

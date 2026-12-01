@@ -1,5 +1,6 @@
 {
     "reeder.sources.folders": "Ordner",
+    "reeder.pagination": "Seitennavigation",
     "alert.no_entry": "Es sind keine Einträge vorhanden.",
     "date.full": "%s, %d. %s %d",
     "date.today": "Heute",

@@ -1,5 +1,6 @@
 {
     "reeder.sources.folders": "Carpetas",
+    "reeder.pagination": "Navegación por páginas",
     "alert.no_entry": "No hay artículos.",
     "date.full": "%s, %d de %s de %d",
     "date.today": "Hoy",

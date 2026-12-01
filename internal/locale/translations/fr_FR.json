@@ -1,5 +1,6 @@
 {
     "reeder.sources.folders": "Dossiers",
+    "reeder.pagination": "Navigation entre les pages",
     "alert.no_entry": "Aucun article.",
     "date.full": "%s %d %s %d",
     "date.today": "Aujourd’hui",

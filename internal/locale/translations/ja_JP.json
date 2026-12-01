@@ -1,5 +1,6 @@
 {
     "reeder.sources.folders": "フォルダー",
+    "reeder.pagination": "ページナビゲーション",
     "alert.no_entry": "記事がありません。",
     "date.full": "%[4]d年%s%[3]d日（%[1]s）",
     "date.today": "今日",

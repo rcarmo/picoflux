@@ -1,5 +1,6 @@
 {
     "reeder.sources.folders": "Mappen",
+    "reeder.pagination": "Paginanavigatie",
     "alert.no_entry": "Er zijn geen artikelen.",
     "date.full": "%s %d %s %d",
     "date.today": "Vandaag",

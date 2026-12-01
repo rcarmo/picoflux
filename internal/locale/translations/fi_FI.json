@@ -1,5 +1,6 @@
 {
     "reeder.sources.folders": "Folders",
+    "reeder.pagination": "Sivunavigointi",
     "alert.no_entry": "There are no entries.",
     "date.full": "%s, %s %d, %d",
     "date.today": "Today",

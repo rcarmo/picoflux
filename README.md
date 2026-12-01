@@ -48,9 +48,8 @@ feeds via OPML.
 
 Back up SQLite before upgrading. If you are upgrading from a version older
 than v0.1.0, the upgrade enforces case-insensitive category names within each
-account and migrates existing API
-and Fever tokens to digests. Existing tokens keep working. If two category
-names differ only by case, rename one before upgrading. See [SECURITY.md](SECURITY.md)
+account and migrates existing API and Fever tokens to digests. Existing tokens
+keep working. If two category names differ only by case, rename one before upgrading. See [SECURITY.md](SECURITY.md)
 for the collision check and guidance on protecting older backups and SQLite journals.
 
 Keep the pre-upgrade backup for rollback; don’t run an older binary against
