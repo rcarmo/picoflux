@@ -32,6 +32,11 @@
     let retainedListValidatedAt = Date.now();
     const quotedValidator = value => value && !value.startsWith('"') ? `"${value}"` : value || "";
     let retainedListValidator = quotedValidator(root.dataset.listValidator);
+    let retainedListMutationRevision = 0;
+    let retainedListPendingWrites = 0;
+    let retainedListReconcileAfterWrites = false;
+    let retainedListReconcileAttempts = 1;
+    let reconciliationTimer = 0;
     let loadingTimer = 0;
     let navigationGeneration = 0;
 
@@ -136,13 +141,14 @@
         return true;
     }
 
-    function applyDocument(doc, url, mode = "push", state = sourceStateForURL(url)) {
+    function applyDocument(doc, url, mode = "push", state = sourceStateForURL(url), requestMutationRevision = retainedListMutationRevision) {
         const nextRoot = doc.querySelector(".rc[data-view]");
         if (!nextRoot) throw new Error("not a Reeder response");
         const responsePanes = nextRoot.dataset.panes === "all" ? paneNames : nextRoot.dataset.panes?.split(",").filter(name => paneNames.includes(name)) || paneNames;
         const requiredPanes = nextRoot.dataset.panes || "all";
         if (requiredPanes !== "all" && (currentNavigationPanes || []).some(name => !responsePanes.includes(name))) throw new Error("incomplete Reeder pane response");
-        const replacements = responsePanes.map(name => {
+        const preserveRetainedList = retainedListURL && (requestMutationRevision !== retainedListMutationRevision || retainedListPendingWrites > 0) && sameSourceState(sourceStateForURL(retainedListURL), sourceStateForURL(url));
+        const replacements = responsePanes.filter(name => name !== "list" || !preserveRetainedList).map(name => {
             const current = pane(name), next = pane(name, doc);
             if (!current || !next) throw new Error("missing pane");
             return {name, current, next};
@@ -170,9 +176,15 @@
         root.dataset.view = nextRoot.dataset.view;
         if (root.dataset.view === "list") {
             retainedListURL = url;
-            retainedListDirty = false;
-            retainedListValidatedAt = Date.now();
-            retainedListValidator = quotedValidator(nextRoot.dataset.listValidator) || retainedListValidator;
+            if (requestMutationRevision === retainedListMutationRevision && retainedListPendingWrites === 0) {
+                retainedListDirty = false;
+                retainedListValidatedAt = Date.now();
+                retainedListValidator = quotedValidator(nextRoot.dataset.listValidator) || retainedListValidator;
+                retainedListReconcileAfterWrites = false;
+                retainedListReconcileAttempts = 1;
+            } else {
+                retainedListDirty = true;
+            }
         }
         updatePaneActivation(root.dataset.view, true);
         document.title = doc.title;
@@ -194,7 +206,7 @@
 
     async function fetchDocument(url, options = {}, channel = "navigation") {
         const holder = channel === "source" ? {get: () => sourceController, set: value => sourceController = value} : channel === "mutation" ? {get: () => mutationController, set: value => mutationController = value} : {get: () => navigationController, set: value => navigationController = value};
-        holder.get()?.abort();
+        if (channel !== "mutation") holder.get()?.abort();
         holder.set(new AbortController());
         const generation = channel === "navigation" ? navigationGeneration : 0;
         if (channel === "navigation") loadingTimer = setTimeout(() => { if (generation === navigationGeneration) root.classList.add("rc-loading"); }, 120);
@@ -211,12 +223,52 @@
         return left.filter === right.filter && left.scope === right.scope;
     }
 
-    function retainedRequestIsCurrent(generation, requestedURL, controller) {
-        return !controller.signal.aborted && generation === navigationGeneration && retainedListURL === requestedURL && sameSourceState(sourceStateForURL(renderedURL), sourceStateForURL(requestedURL));
+    function retainedRequestIsCurrent(generation, requestedURL, controller, mutationRevision) {
+        return !controller.signal.aborted && generation === navigationGeneration && retainedListURL === requestedURL && sameSourceState(sourceStateForURL(renderedURL), sourceStateForURL(requestedURL)) && mutationRevision === retainedListMutationRevision && retainedListPendingWrites === 0;
     }
 
-    function patchRetainedList(doc, generation, requestedURL, controller) {
-        if (!retainedRequestIsCurrent(generation, requestedURL, controller)) return false;
+    function beginRetainedListWrite() {
+        const write = {generation:navigationGeneration, renderedURL, revision:++retainedListMutationRevision, fresh:false, unknown:false};
+        retainedListPendingWrites++;
+        retainedListDirty = true;
+        return write;
+    }
+
+    function scheduleRetainedReconciliation(generation, targetURL, attempts = 1, delay = 0) {
+        if (!targetURL || retainedListPendingWrites || generation !== navigationGeneration || root.dataset.view !== "list" || renderedURL !== targetURL || retainedListURL !== targetURL) return;
+        clearTimeout(reconciliationTimer);
+        reconciliationTimer = setTimeout(async () => {
+            reconciliationTimer = 0;
+            if (retainedListPendingWrites || generation !== navigationGeneration || root.dataset.view !== "list" || renderedURL !== targetURL || retainedListURL !== targetURL) return;
+            if (attempts === 1) retainedListDirty = true;
+            await revalidateRetainedList(generation);
+            if (attempts > 1 && generation === navigationGeneration && renderedURL === targetURL) scheduleRetainedReconciliation(generation, targetURL, attempts - 1, attempts === 3 ? 150 : 750);
+        }, delay);
+    }
+
+    function finishRetainedListWrite(write) {
+        retainedListPendingWrites = Math.max(0, retainedListPendingWrites - 1);
+        retainedListDirty = true;
+        const navigated = write.generation !== navigationGeneration || write.renderedURL !== renderedURL;
+        const canPublishFresh = write.fresh && navigated && write.revision === retainedListMutationRevision && retainedListPendingWrites === 0 && !retainedListReconcileAfterWrites;
+        if (canPublishFresh) {
+            retainedListDirty = false;
+            return;
+        }
+        if (navigated) {
+            retainedListReconcileAfterWrites = true;
+            retainedListReconcileAttempts = Math.max(retainedListReconcileAttempts, write.unknown ? 3 : 1);
+        }
+        if (retainedListPendingWrites === 0 && retainedListReconcileAfterWrites && root.dataset.view === "list") {
+            const attempts = retainedListReconcileAttempts;
+            retainedListReconcileAfterWrites = false;
+            retainedListReconcileAttempts = 1;
+            scheduleRetainedReconciliation(navigationGeneration, retainedListURL || renderedURL, attempts);
+        }
+    }
+
+    function patchRetainedList(doc, generation, requestedURL, controller, mutationRevision) {
+        if (!retainedRequestIsCurrent(generation, requestedURL, controller, mutationRevision)) return false;
         const current = pane("list"), next = pane("list", doc), nextRoot = doc.querySelector(".rc[data-view]");
         if (!current || !next || !nextRoot) throw new Error("missing retained list");
         const scroll = scrollPane("list");
@@ -234,7 +286,7 @@
                 if (oldPart && newPart && oldPart.innerHTML !== newPart.innerHTML) oldPart.replaceWith(newPart.cloneNode(true));
             }
         }
-        if (!retainedRequestIsCurrent(generation, requestedURL, controller)) return false;
+        if (!retainedRequestIsCurrent(generation, requestedURL, controller, mutationRevision)) return false;
         if (selectedID) {
             const selected = document.querySelector(`.rc-row[data-entry-id="${window.CSS.escape(selectedID)}"]`);
             selected?.classList.add("selected");
@@ -242,10 +294,12 @@
         retainedListDirty = false;
         retainedListValidatedAt = Date.now();
         retainedListValidator = quotedValidator(nextRoot.dataset.listValidator) || retainedListValidator;
+        retainedListReconcileAfterWrites = false;
+        retainedListReconcileAttempts = 1;
         window.picofluxInitializeRoot?.(root);
         window.dispatchEvent(new CustomEvent("picoflux:reeder:after-swap"));
         requestAnimationFrame(() => {
-            if (!retainedRequestIsCurrent(generation, requestedURL, controller)) return;
+            if (!retainedRequestIsCurrent(generation, requestedURL, controller, mutationRevision)) return;
             const replacementScroll = scrollPane("list");
             if (replacementScroll) replacementScroll.scrollTop = top;
         });
@@ -259,7 +313,9 @@
         retainedListController = controller;
         const state = sourceStateForURL(retainedListURL);
         const requestedURL = retainedListURL;
-        const isCurrent = () => retainedRequestIsCurrent(expectedGeneration, requestedURL, controller);
+        const mutationRevision = retainedListMutationRevision;
+        if (retainedListPendingWrites) return;
+        const isCurrent = () => retainedRequestIsCurrent(expectedGeneration, requestedURL, controller, mutationRevision);
         try {
             if (!retainedListDirty) {
                 const params = new URLSearchParams(state);
@@ -287,7 +343,7 @@
             }
             const html = await response.text();
             if (!isCurrent()) return;
-            patchRetainedList(parseDocument(html), expectedGeneration, requestedURL, controller);
+            patchRetainedList(parseDocument(html), expectedGeneration, requestedURL, controller, mutationRevision);
         } catch (error) {
             if (error.name !== "AbortError" && isCurrent()) {
                 retainedListDirty = true;
@@ -303,7 +359,6 @@
         navigationController?.abort();
         sourceController?.abort();
         retainedListController?.abort();
-        mutationController?.abort();
         clearTimeout(loadingTimer);
         loadingTimer = 0;
         root.classList.remove("rc-loading");
@@ -338,12 +393,13 @@
             const currentIsEntry = root.dataset.view === "article";
             const panes = targetPath === "/sources" ? "all" : targetIsEntry && (mode === "push" || currentIsEntry) ? "article" : "list,article";
             currentNavigationPanes = panes === "all" ? paneNames : panes.split(",");
+            const requestMutationRevision = retainedListMutationRevision;
             const response = await fetchDocument(target.href, {headers: {"X-Reeder-Panes": panes}});
             if (response.redirected && routePathForURL(response.url) === "/") throw new Error("authentication redirect");
             const doc = parseDocument(await response.text());
             await new Promise(requestAnimationFrame);
             if (generation !== navigationGeneration) return;
-            applyDocument(doc, target.pathname + target.search, mode, targetState);
+            applyDocument(doc, target.pathname + target.search, mode, targetState, requestMutationRevision);
             finishLoading(generation);
             if (beforeState.filter !== targetState.filter || beforeState.scope !== targetState.scope) refreshSources(target.href);
         } catch (error) {
@@ -452,8 +508,8 @@
         const isFetchOriginal = actionPath.startsWith("/entry/download/");
         const isToggleStar = actionPath.startsWith("/entry/star/");
         const isShare = actionPath.startsWith("/entry/share/");
+        const listWrite = !isFetchOriginal && !isShare ? beginRetainedListWrite() : null;
         try {
-            if (!isFetchOriginal && !isShare) markRetainedListDirty();
             const body = formBody(form);
             const actionHeaders = isFetchOriginal ? {"X-Csrf-Token": reederCsrf()} : {"X-Csrf-Token": reederCsrf(), "Content-Type": isToggleStar ? "application/json" : "application/x-www-form-urlencoded"};
             const response = await fetchDocument(action.href, {
@@ -464,6 +520,7 @@
             if (!mutationIsCurrent()) return;
             if (isFetchOriginal) {
                 const data = await response.json();
+                if (!mutationIsCurrent()) return;
                 const articleBody = pane("article")?.querySelector(".rc-doc .body");
                 if (articleBody && data.content) articleBody.innerHTML = policy.createHTML(data.content);
                 return;
@@ -482,17 +539,20 @@
                 markRetainedListDirty();
                 const target = form.querySelector('[name="redirect_url"]')?.value || currentURL();
                 await navigate(target, "replace");
+                if (listWrite) listWrite.fresh = root.dataset.view === "list" && !retainedListDirty;
                 window.dispatchEvent(new CustomEvent("picoflux:reeder:mark-all-complete"));
                 return;
             }
             if (response.redirected && isShare) await navigate(response.url);
             if (mutationIsCurrent()) refreshSources();
         } catch (error) {
+            if (listWrite) listWrite.unknown = true;
             if (error.name !== "AbortError" && mutationIsCurrent()) {
                 console.error("Reeder action failed", error);
                 window.dispatchEvent(new CustomEvent("picoflux:reeder:toast", {detail: error.message}));
             }
         } finally {
+            if (listWrite) finishRetainedListWrite(listWrite);
             if (form.isConnected) form.querySelectorAll("button[type=submit]").forEach(button => button.disabled = false);
         }
     }
@@ -577,12 +637,19 @@
         ids = ids.filter(Boolean);
         if (!ids.length) return;
         const generation = navigationGeneration, mutationURL = renderedURL;
-        markRetainedListDirty();
-        await postJSON("/entry/status", {entry_ids:ids, status:read ? "read" : "unread"});
-        if (generation !== navigationGeneration || mutationURL !== renderedURL) return;
-        ids.forEach(id => applyEntryDelta(id, {read}));
-        if (invalidate) markRetainedListDirty();
-        refreshSourceCounts();
+        const listWrite = beginRetainedListWrite();
+        try {
+            await postJSON("/entry/status", {entry_ids:ids, status:read ? "read" : "unread"});
+            if (generation !== navigationGeneration || mutationURL !== renderedURL) return;
+            ids.forEach(id => applyEntryDelta(id, {read}));
+            if (invalidate) markRetainedListDirty();
+            refreshSourceCounts();
+        } catch (error) {
+            listWrite.unknown = true;
+            throw error;
+        } finally {
+            finishRetainedListWrite(listWrite);
+        }
     }
 
     async function toggleRead(row) {
@@ -594,24 +661,38 @@
     async function toggleStar(row) {
         const data = rowData(row);
         const generation = navigationGeneration, mutationURL = renderedURL;
-        markRetainedListDirty();
-        const state = await postJSON(`/entry/star/${data.id}`);
-        if (generation !== navigationGeneration || mutationURL !== renderedURL) return;
-        const starred = typeof state?.starred === "boolean" ? state.starred : !data.starred;
-        applyEntryDelta(data.id, {starred});
-        const articleStar = document.querySelector(`form[action$="/entry/star/${data.id}"] button`);
-        updateStarButton(articleStar, starred);
-        toast(starred ? "Starred" : "Unstarred"); haptic(); refreshSourceCounts();
+        const listWrite = beginRetainedListWrite();
+        try {
+            const state = await postJSON(`/entry/star/${data.id}`);
+            if (generation !== navigationGeneration || mutationURL !== renderedURL) return;
+            const starred = typeof state?.starred === "boolean" ? state.starred : !data.starred;
+            applyEntryDelta(data.id, {starred});
+            const articleStar = document.querySelector(`form[action$="/entry/star/${data.id}"] button`);
+            updateStarButton(articleStar, starred);
+            toast(starred ? "Starred" : "Unstarred"); haptic(); refreshSourceCounts();
+        } catch (error) {
+            listWrite.unknown = true;
+            throw error;
+        } finally {
+            finishRetainedListWrite(listWrite);
+        }
     }
 
     async function saveLater(row) {
         const data = rowData(row);
         const generation = navigationGeneration, mutationURL = renderedURL;
-        markRetainedListDirty();
-        await postJSON(`/entry/save/${data.id}`);
-        if (generation !== navigationGeneration || mutationURL !== renderedURL) return;
-        applyEntryDelta(data.id, {saved:true});
-        toast("Saved for later"); haptic();
+        const listWrite = beginRetainedListWrite();
+        try {
+            await postJSON(`/entry/save/${data.id}`);
+            if (generation !== navigationGeneration || mutationURL !== renderedURL) return;
+            applyEntryDelta(data.id, {saved:true});
+            toast("Saved for later"); haptic();
+        } catch (error) {
+            listWrite.unknown = true;
+            throw error;
+        } finally {
+            finishRetainedListWrite(listWrite);
+        }
     }
 
     function refreshSourceCounts() {

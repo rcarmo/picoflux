@@ -152,6 +152,124 @@ test.describe("audit regressions", () => {
     expect(foreign.body).not.toContain("Design Feed");
   });
 
+  test("pending star after Back is reconciled into the visible list", async ({ page }) => {
+    await setup(page);
+    await page.goto("/entries/all");
+    const row = page.locator(".rc-row").first();
+    const id = Number(await row.getAttribute("data-entry-id"));
+    if ((await row.locator(".rc-row-time").textContent())?.includes("★")) {
+      await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
+      await page.reload();
+    }
+    await page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-inner`).click();
+    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => release = resolve);
+    let started!: () => void;
+    const startedGate = new Promise<void>(resolve => started = resolve);
+    await page.route(`**/entry/star/${id}`, async route => {
+      started();
+      await gate;
+      try { await route.continue(); } catch {}
+    });
+    await page.keyboard.press("s");
+    await startedGate;
+    await page.goBack();
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"]`)).toBeVisible();
+    release();
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+  });
+
+  test("lost accepted toolbar response reconciles without relying on acknowledgement", async ({ page }) => {
+    await setup(page);
+    await page.goto("/entries/all");
+    const row = page.locator(".rc-row").first();
+    const id = Number(await row.getAttribute("data-entry-id"));
+    if ((await row.locator(".rc-row-time").textContent())?.includes("★")) {
+      await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
+      await page.reload();
+    }
+    await page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-inner`).click();
+
+    let accepted!: () => void;
+    const acceptedGate = new Promise<void>(resolve => accepted = resolve);
+    await page.route(`**/entry/star/${id}`, async route => {
+      const response = await route.fetch();
+      accepted();
+      await route.fulfill({status:response.status(), contentType:"application/json", headers:response.headers(), body:"{"});
+    });
+    await page.locator(".rc-article form[action*='/entry/star/']").evaluate((form: HTMLFormElement) => form.requestSubmit());
+    await acceptedGate;
+    await page.waitForTimeout(100);
+    await page.goBack();
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+  });
+
+  test("direct article write reconciles a newly committed cross-scope list", async ({ page }) => {
+    await setup(page);
+    await page.goto("/entries/all");
+    const row = page.locator(".rc-row").first();
+    const id = Number(await row.getAttribute("data-entry-id"));
+    const article = await row.locator(".rc-row-inner").getAttribute("href");
+    if (!article) throw new Error("article URL missing");
+    if ((await row.locator(".rc-row-time").textContent())?.includes("★")) {
+      await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
+    }
+    await page.goto(article);
+
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => release = resolve);
+    let started!: () => void;
+    const startedGate = new Promise<void>(resolve => started = resolve);
+    await page.route(`**/entry/star/${id}`, async route => {
+      started();
+      await gate;
+      try { await route.continue(); } catch {}
+    });
+    await page.keyboard.press("s");
+    await startedGate;
+    await page.evaluate(() => (window as any).picofluxReederNavigate("/starred"));
+    await expect(page).toHaveURL("/starred");
+    release();
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"]`)).toHaveCount(1);
+  });
+
+  test("pre-mutation retained payload cannot erase an acknowledged star", async ({ page }) => {
+    await setup(page);
+    await page.goto("/entries/all");
+    const row = page.locator(".rc-row").first();
+    const id = Number(await row.getAttribute("data-entry-id"));
+    if ((await row.locator(".rc-row-time").textContent())?.includes("★")) {
+      await page.request.post(`/entry/star/${id}`, {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{}});
+      await page.reload();
+    }
+    await page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-inner`).click();
+    const readAction = page.locator(".rc-article form[action$='/entry/status']");
+    await Promise.all([page.waitForResponse(response => response.url().endsWith("/entry/status") && response.request().method() === "POST"), readAction.evaluate((form: HTMLFormElement) => form.requestSubmit())]);
+
+    let payload!: Awaited<ReturnType<typeof page.request.fetch>>;
+    let captured!: () => void;
+    const capturedGate = new Promise<void>(resolve => captured = resolve);
+    let release!: () => void;
+    const releaseGate = new Promise<void>(resolve => release = resolve);
+    await page.route("**/entries/all", async route => {
+      if (route.request().headers()["x-reeder-panes"] !== "list") return route.continue();
+      payload = await route.fetch();
+      captured();
+      await releaseGate;
+      await route.fulfill({response:payload});
+    });
+
+    void page.goBack();
+    await capturedGate;
+    await page.keyboard.press("s");
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+    release();
+    await page.waitForTimeout(300);
+    await expect(page.locator(`.rc-row[data-entry-id="${id}"] .rc-row-time`)).toContainText("★");
+  });
+
   test("source-only refresh does not bless the retained list validator", async ({ page }) => {
     await setup(page);
     await page.goto("/entries/all");
