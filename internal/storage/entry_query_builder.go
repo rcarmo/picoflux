@@ -361,11 +361,67 @@ func (e *EntryQueryBuilder) GetEntriesWithCount() (model.Entries, int, error) {
 // count of matching rows is returned; otherwise the returned count is 0.
 func (e *EntryQueryBuilder) fetchEntries(withCount bool) (model.Entries, int, error) {
 	countColumn := ""
+	cte := ""
 	if withCount {
 		countColumn = "count(*) OVER(),"
 	}
+	from := `
+		FROM
+			entries e
+		INNER JOIN
+			feeds f ON f.id=e.feed_id
+		INNER JOIN
+			categories c ON c.id=f.category_id
+		LEFT JOIN
+			feed_icons fi ON fi.feed_id=f.id
+		LEFT JOIN
+			icons i ON i.id=fi.icon_id
+		INNER JOIN
+			users u ON u.id=e.user_id
+		WHERE ` + e.buildCondition() + " " + e.buildSorting()
 
-	query := `
+	// Prefix requests are used for Reeder list pages. Narrow and paginate the
+	// row set before reading content or joining the wide payload. This keeps
+	// SQLite's page sort off the multi-kilobyte content column.
+	if e.contentPrefix > 0 && e.limit > 0 {
+		ordering := strings.Join(e.sortExpressions, ", ")
+		if ordering == "" {
+			ordering = "e.id ASC"
+		}
+		page := `
+			WITH entry_page AS (
+				SELECT
+					e.id,
+					row_number() OVER (ORDER BY ` + ordering + `) AS page_position,
+					count(*) OVER () AS page_total
+				FROM entries e
+				INNER JOIN feeds f ON f.id=e.feed_id
+				INNER JOIN categories c ON c.id=f.category_id
+				WHERE ` + e.buildCondition() + `
+				ORDER BY ` + ordering + `
+				LIMIT ` + strconv.Itoa(e.limit)
+		if e.offset > 0 {
+			page += ` OFFSET ` + strconv.Itoa(e.offset)
+		}
+		page += `
+			)`
+		countColumn = ""
+		if withCount {
+			countColumn = "ep.page_total,"
+		}
+		cte = page
+		from = `
+			FROM entry_page ep
+			INNER JOIN entries e ON e.id=ep.id
+			INNER JOIN feeds f ON f.id=e.feed_id
+			INNER JOIN categories c ON c.id=f.category_id
+			LEFT JOIN feed_icons fi ON fi.feed_id=f.id
+			LEFT JOIN icons i ON i.id=fi.icon_id
+			INNER JOIN users u ON u.id=e.user_id
+			ORDER BY ep.page_position`
+	}
+
+	query := cte + `
 		SELECT
 			` + countColumn + `
 			e.id,
@@ -406,19 +462,7 @@ func (e *EntryQueryBuilder) fetchEntries(withCount bool) (model.Entries, int, er
 			fi.icon_id,
 			i.external_id AS icon_external_id,
 			u.timezone
-		FROM
-			entries e
-		INNER JOIN
-			feeds f ON f.id=e.feed_id
-		INNER JOIN
-			categories c ON c.id=f.category_id
-		LEFT JOIN
-			feed_icons fi ON fi.feed_id=f.id
-		LEFT JOIN
-			icons i ON i.id=fi.icon_id
-		INNER JOIN
-			users u ON u.id=e.user_id
-		WHERE ` + e.buildCondition() + " " + e.buildSorting()
+		` + from
 
 	rows, err := e.store.db.Query(query, e.args...)
 	if err != nil {
