@@ -107,6 +107,7 @@ func (s *Storage) IconByFeedID(userID, feedID int64) (*model.Icon, error) {
 
 // StoreFeedIcon creates or reuses an icon by hash and associates it with the given feed atomically.
 func (s *Storage) StoreFeedIcon(feedID int64, icon *model.Icon) error {
+	defer s.InvalidateReederSources(0)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf(`store: unable to start transaction: %v`, err)
