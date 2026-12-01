@@ -31,7 +31,7 @@ func (h *handler) showStarredPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("total", count)
 	view.Set("entries", entries)
 	view.Set("pagination", getPagination(h.routePath("/starred"), count, offset, user.EntriesPerPage))

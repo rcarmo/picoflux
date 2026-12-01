@@ -32,7 +32,7 @@ func (h *handler) showHistoryPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("entries", entries)
 	view.Set("total", count)
 	view.Set("pagination", getPagination(h.routePath("/history"), count, offset, user.EntriesPerPage))

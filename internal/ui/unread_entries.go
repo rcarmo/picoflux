@@ -48,7 +48,7 @@ func (h *handler) showUnreadPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("entries", entries)
 	view.Set("pagination", getPagination(h.routePath("/unread"), countUnread, offset, user.EntriesPerPage))
 	view.Set("menu", "unread")

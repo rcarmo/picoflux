@@ -39,7 +39,7 @@ func (h *handler) showTagEntriesAllPage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("tagName", tagName)
 	view.Set("total", count)
 	view.Set("entries", entries)

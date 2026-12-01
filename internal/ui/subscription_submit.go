@@ -32,7 +32,7 @@ func (h *handler) submitSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	v := view.New(h.tpl, r)
+	v := view.NewWithStore(h.tpl, r, h.store)
 	v.Set("categories", categories)
 	v.Set("menu", "feeds")
 	v.Set("user", user)
@@ -154,7 +154,7 @@ func (h *handler) submitSubscription(w http.ResponseWriter, r *http.Request) {
 
 		response.HTMLRedirect(w, r, h.routePath("/feed/%d/entries", feed.ID))
 	case n > 1:
-		view := view.New(h.tpl, r)
+		view := view.NewWithStore(h.tpl, r, h.store)
 		view.Set("subscriptions", subscriptions)
 		view.Set("form", subscriptionForm)
 		view.Set("menu", "feeds")

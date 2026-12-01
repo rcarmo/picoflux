@@ -17,5 +17,9 @@ func (h *handler) toggleStarred(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if isBrowserFormRequest(r) {
+		redirectBrowserAction(w, r, h.routePath("/starred"))
+		return
+	}
 	response.JSON(w, r, "OK")
 }

@@ -127,7 +127,7 @@ func newReederRouteFixture(t *testing.T) *reederRouteFixture {
 		entry.Hash = "route-" + strconv.Itoa(i)
 		entry.Title = title
 		entry.URL = "https://example.org/route-" + strconv.Itoa(i)
-		entry.Content = "<p>Route content</p>"
+		entry.Content = "<p>Route content</p><img src=\"https://example.org/route-" + strconv.Itoa(i) + ".jpg\">"
 		entry.Date = time.Now().Add(time.Duration(i) * time.Minute)
 		if _, err := store.InsertEntryForFeed(user.ID, feed.ID, entry); err != nil {
 			t.Fatalf("insert entry: %v", err)

@@ -40,7 +40,7 @@ func (h *handler) updateUser(w http.ResponseWriter, r *http.Request) {
 
 	userForm := form.NewUserForm(r)
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("menu", "settings")
 	view.Set("user", loggedUser)
 	navMetadata, _ := h.store.GetNavMetadata(loggedUser.ID)

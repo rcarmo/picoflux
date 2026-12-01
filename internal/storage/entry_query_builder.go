@@ -80,6 +80,18 @@ func (e *EntryQueryBuilder) WithSearchQuery(query string) *EntryQueryBuilder {
 	return e
 }
 
+// WithStatusOrEntryID filters by status while retaining one selected entry.
+func (e *EntryQueryBuilder) WithStatusOrEntryID(status string, entryID int64) *EntryQueryBuilder {
+	if status == "" || entryID == 0 {
+		return e.WithStatuses(status)
+	}
+	statusArg := len(e.args) + 1
+	entryArg := len(e.args) + 2
+	e.conditions = append(e.conditions, fmt.Sprintf("(e.status = $%d OR e.id = $%d)", statusArg, entryArg))
+	e.args = append(e.args, status, entryID)
+	return e
+}
+
 // WithStarred adds starred filter.
 func (e *EntryQueryBuilder) WithStarred(starred bool) *EntryQueryBuilder {
 	if starred {
@@ -528,6 +540,10 @@ func (e *EntryQueryBuilder) GetEntryIDs() ([]int64, error) {
 			feeds f
 		ON
 			f.id=e.feed_id
+		LEFT JOIN
+			categories c
+		ON
+			c.id=f.category_id
 		WHERE ` + e.buildCondition() + " " + e.buildSorting()
 
 	rows, err := e.store.db.Query(query, e.args...)

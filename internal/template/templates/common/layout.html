@@ -78,6 +78,11 @@
         data-mark-as-read-on-view="{{ if .user.MarkReadOnView }}true{{ else }}false{{ end }}"
     {{ end }}>
 
+    {{ if eq .theme "reeder" }}
+        {{ if .flashSuccessMessage }}<div role="alert" class="flash-message alert alert-success">{{ .flashSuccessMessage }}</div>{{ end }}
+        {{ if .flashErrorMessage }}<div role="alert" class="flash-error-message alert alert-error">{{ .flashErrorMessage }}</div>{{ end }}
+        {{ template "reeder_body" . }}
+    {{ else }}
     {{ if .user }}
     <a class="skip-to-content-link" href="#main">{{ t "skip_to_content" }}</a>
     <header class="header">
@@ -151,6 +156,7 @@
     <main id="main">
         {{template "content" .}}
     </main>
+    {{ end }}
     <dialog id="keyboard-shortcuts-modal" closedby="any">
         <form method="dialog">
             <button class="btn-close-modal" aria-label="Close" autofocus>x</button>

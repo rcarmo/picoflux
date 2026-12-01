@@ -19,7 +19,7 @@ import (
 
 func (h *handler) checkLogin(w http.ResponseWriter, r *http.Request) {
 	clientIP := request.ClientIP(r)
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	redirectURL := r.FormValue("redirect_url")
 	view.Set("redirectURL", redirectURL)
 

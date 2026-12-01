@@ -63,7 +63,7 @@ func (h *handler) showStarredFeedEntryPage(w http.ResponseWriter, r *http.Reques
 		nextEntryRoute = h.routePath("/starred/feed/%d/entry/%d", feedID, nextEntry.ID)
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("entry", entry)
 	view.Set("prevEntry", prevEntry)
 	view.Set("nextEntry", nextEntry)

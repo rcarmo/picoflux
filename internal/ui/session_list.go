@@ -28,7 +28,7 @@ func (h *handler) showSessionsPage(w http.ResponseWriter, r *http.Request) {
 		sessions[i].UseTimezone(user.Timezone)
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("currentSessionID", request.WebSession(r).ID)
 	view.Set("sessions", sessions)
 	view.Set("menu", "settings")

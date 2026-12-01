@@ -39,13 +39,13 @@
             {{ end }}
             {{ if .showOnlyUnreadEntries }}
             <li><a class="page-link" href="{{ routePath "/feed/%d/entries/all" .feed.ID }}">{{ icon "show-all-entries" }}{{ t "menu.show_all_entries" }}</a></li>
-            <li><a class="page-link" href="{{ routePath "/feed/%d/entries/starred" .feed.ID }}">{{ icon "star" }}{{ t "menu.show_only_starred_entries" }}</a></li>
+            {{ if eq $.user.Theme "reeder" }}<li><a class="page-link" href="{{ routePath "/feed/%d/entries/starred" .feed.ID }}">{{ icon "star" }}{{ t "menu.show_only_starred_entries" }}</a></li>{{ end }}
             {{ else if .showOnlyStarredEntries }}
             <li><a class="page-link" href="{{ routePath "/feed/%d/entries" .feed.ID }}">{{ icon "show-unread-entries" }}{{ t "menu.show_only_unread_entries" }}</a></li>
             <li><a class="page-link" href="{{ routePath "/feed/%d/entries/all" .feed.ID }}">{{ icon "show-all-entries" }}{{ t "menu.show_all_entries" }}</a></li>
             {{ else }}
             <li><a class="page-link" href="{{ routePath "/feed/%d/entries" .feed.ID }}">{{ icon "show-unread-entries" }}{{ t "menu.show_only_unread_entries" }}</a></li>
-            <li><a class="page-link" href="{{ routePath "/feed/%d/entries/starred" .feed.ID }}">{{ icon "star" }}{{ t "menu.show_only_starred_entries" }}</a></li>
+            {{ if eq $.user.Theme "reeder" }}<li><a class="page-link" href="{{ routePath "/feed/%d/entries/starred" .feed.ID }}">{{ icon "star" }}{{ t "menu.show_only_starred_entries" }}</a></li>{{ end }}
             {{ end }}
             <li>
                 <button

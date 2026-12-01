@@ -58,7 +58,7 @@ func (h *handler) showAllEntryPage(w http.ResponseWriter, r *http.Request) {
 		nextEntryRoute = h.routePath("/entries/all/entry/%d", nextEntry.ID)
 	}
 
-	view := view.New(h.tpl, r)
+	view := view.NewWithStore(h.tpl, r, h.store)
 	view.Set("entry", entry)
 	view.Set("prevEntry", prevEntry)
 	view.Set("nextEntry", nextEntry)

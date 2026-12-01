@@ -56,7 +56,7 @@ func (h *handler) sharedEntry(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		view := view.New(h.tpl, r)
+		view := view.NewWithStore(h.tpl, r, h.store)
 		view.Set("entry", entry)
 
 		b.WithHeader("Content-Type", "text/html; charset=utf-8")

@@ -26,6 +26,7 @@ import (
 	"miniflux.app/v2/internal/ui/static"
 	"miniflux.app/v2/internal/urllib"
 
+	"github.com/PuerkitoBio/goquery"
 	xhtml "golang.org/x/net/html"
 )
 
@@ -97,9 +98,10 @@ func (f *funcMap) Map() template.FuncMap {
 		"isodate": func(ts time.Time) string {
 			return ts.Format("2006-01-02 15:04:05")
 		},
-		"theme_color":    model.ThemeColor,
-		"entryExcerpt":   entryExcerpt,
-		"entryThumbnail": entryThumbnail,
+		"theme_color":             model.ThemeColor,
+		"entryExcerpt":            entryExcerpt,
+		"entryThumbnail":          entryThumbnail,
+		"entryContentWithoutHero": entryContentWithoutHero,
 		"dayGroup": func(tz string, t time.Time) string {
 			return localizedDayGroup(locale.NewPrinter("en_US"), tz, t)
 		},
@@ -285,6 +287,32 @@ func entryThumbnail(entry *model.Entry) string {
 			}
 		}
 	}
+}
+
+func entryContentWithoutHero(entry *model.Entry) string {
+	if entry == nil || entry.Content == "" {
+		return ""
+	}
+	for _, enclosure := range entry.Enclosures {
+		if enclosure != nil && strings.HasPrefix(strings.ToLower(enclosure.MimeType), "image/") && usableThumbnailURL(enclosure.URL) != "" {
+			return entry.Content
+		}
+	}
+
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(entry.Content))
+	if err != nil {
+		return entry.Content
+	}
+	first := doc.Find("img").First()
+	if first.Length() == 0 {
+		return entry.Content
+	}
+	first.Remove()
+	body, err := doc.FindMatcher(goquery.Single("body")).Html()
+	if err != nil {
+		return entry.Content
+	}
+	return body
 }
 
 func usableThumbnailURL(rawURL string) string {
