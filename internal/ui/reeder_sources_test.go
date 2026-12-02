@@ -227,6 +227,10 @@ func TestShowReederSourcesRendersFragment(t *testing.T) {
 	if strings.Contains(body, "<!DOCTYPE") || strings.Contains(body, "<html") {
 		t.Errorf("endpoint rendered a full layout instead of a fragment: %s", body)
 	}
+	feedLink := `href="/feed/` + formatID(feed.ID) + `/entries/starred"`
+	if count := strings.Count(body, feedLink); count != 1 || !strings.Contains(body, `class="rc-src child selected" `+feedLink) {
+		t.Errorf("selected feed should have exactly one link nested in its folder: %s", body)
+	}
 
 	historyReq := httptest.NewRequest(http.MethodGet, "/reeder/sources?filter=history&scope=all", nil)
 	historyReq = historyReq.WithContext(context.WithValue(historyReq.Context(), request.WebSessionContextKey, session))

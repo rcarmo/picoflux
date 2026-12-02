@@ -2,7 +2,7 @@
 
 {{ define "reeder_page_link" }}
     {{ if .enabled }}<a href="{{ .route }}{{ queryString (dict "offset" .offset "q" .query "unread" .unread) }}" data-page="{{ .page }}"{{ with .rel }} rel="{{ . }}"{{ end }}>{{ icon .icon }}<span>{{ t .label }}</span></a>
-    {{ else }}<span role="link" aria-disabled="true">{{ icon .icon }}<span>{{ t .label }}</span></span>{{ end }}
+    {{ else }}<span role="link" aria-disabled="true" data-page-slot="{{ .page }}">{{ icon .icon }}<span>{{ t .label }}</span></span>{{ end }}
 {{ end }}
 
 {{ define "reeder_pagination" }}
@@ -94,14 +94,14 @@
         <a class="rc-btn rc-nav-back" data-nav="close" href="{{ routePath "%s" (or .reederListURL "/unread") }}">{{ icon "chevron-left" }}<span>{{ if .reederListURL }}{{ template "reeder_filter_name" .reederFilter }}{{ else }}{{ t "menu.unread" }}{{ end }}</span></a>
         <span class="rc-spacer"></span>
         <button class="rc-btn" type="button" data-reeder-article-settings aria-label="{{ t "menu.settings" }}">{{ icon "more" }}</button>
-        {{ with .prevEntry }}<a class="rc-btn" data-nav="prev" href="{{ $.prevEntryRoute }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}" aria-label="{{ t "pagination.previous" }}">{{ icon "arrow-up" }}</a>{{ end }}
-        {{ with .nextEntry }}<a class="rc-btn" data-nav="next" href="{{ $.nextEntryRoute }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}" aria-label="{{ t "pagination.next" }}">{{ icon "arrow-down" }}</a>{{ end }}
+        {{ with .prevEntry }}<a class="rc-btn" data-nav="prev" href="{{ $.prevEntryRoute }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}" aria-label="{{ t "pagination.previous" }}">{{ icon "arrow-up" }}</a>{{ else }}<a class="rc-btn" data-nav="prev" hidden aria-label="{{ t "pagination.previous" }}">{{ icon "arrow-up" }}</a>{{ end }}
+        {{ with .nextEntry }}<a class="rc-btn" data-nav="next" href="{{ $.nextEntryRoute }}{{ queryString (dict "q" $.searchQuery "unread" $.searchUnreadOnly) }}" aria-label="{{ t "pagination.next" }}">{{ icon "arrow-down" }}</a>{{ else }}<a class="rc-btn" data-nav="next" hidden aria-label="{{ t "pagination.next" }}">{{ icon "arrow-down" }}</a>{{ end }}
     </header>
     <div class="rc-scroll">
-        <article class="rc-doc" data-original-url="{{ .entry.URL | untrustedURL }}">
+        <article class="rc-doc" data-entry-id="{{ .entry.ID }}" data-original-url="{{ .entry.URL | untrustedURL }}">
             <header>
                 <p class="dateline"><time datetime="{{ isodate .entry.Date }}">{{ entryDateline .user.Timezone .entry.Date }}</time></p>
-                <h1>{{ .entry.Title }}</h1>
+                <h1 tabindex="-1">{{ .entry.Title }}</h1>
                 <p class="byline">{{ if .entry.Author }}{{ .entry.Author }} · {{ end }}<a href="{{ routePath "/feed/%d/entries" .entry.Feed.ID }}">{{ .entry.Feed.Title }}</a></p>
             </header>
             {{ $article := reederArticle .entry }}{{ with $article.Thumbnail }}<img tabindex="0" role="button" aria-label="Enlarge image" class="rc-hero" src="{{ . }}" loading="lazy" decoding="async" alt="{{ $article.ThumbnailAlt }}">{{ end }}
@@ -149,7 +149,7 @@
 {{ define "reeder_body" }}
 {{ $management := not (or .entry .reederList) }}
 {{ $panes := or .reederPanes "all" }}
-<main class="rc" data-layout="auto" data-view="{{ if $management }}management{{ else }}{{ .reederView }}{{ end }}" data-panes="{{ $panes }}" data-list-validator="{{ .reederListValidator }}"{{ if .entry }} data-row-entry-id="{{ .entry.ID }}" data-row-status="{{ .entry.Status }}" data-row-starred="{{ .entry.Starred }}"{{ end }}>
+<main class="rc" data-layout="auto" data-no-unread="{{ t "alert.no_unread_entry" }}" data-view="{{ if $management }}management{{ else }}{{ .reederView }}{{ end }}" data-panes="{{ $panes }}" data-list-validator="{{ .reederListValidator }}"{{ if .entry }} data-row-entry-id="{{ .entry.ID }}" data-row-status="{{ .entry.Status }}" data-row-starred="{{ .entry.Starred }}"{{ end }}>
     {{ if or (eq $panes "all") (contains $panes "sources") }}<aside class="rc-pane rc-sidebar" data-pane="sources" aria-label="{{ t "menu.feeds" }}">
         <div class="rc-pane-content">
             <header class="rc-top"><a class="rc-btn" href="{{ routePath "/settings" }}" aria-label="{{ t "menu.settings" }}" title="{{ t "menu.settings" }}">{{ icon "settings" }}</a><span class="rc-top-title">{{ t "menu.feeds" }}</span><span class="rc-spacer"></span><a class="rc-btn" href="{{ routePath "/subscribe" }}" aria-label="{{ t "menu.add_feed" }}">{{ icon "add-feed" }}</a></header>

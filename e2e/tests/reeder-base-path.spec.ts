@@ -62,7 +62,7 @@ test.describe("non-root Reeder BASE_URL", () => {
 
     const saveRequest = page.waitForRequest(request => request.method() === "POST" && request.url().includes(basePath + "/entry/save/"));
     await page.route("**" + basePath + "/entry/save/**", route => route.fulfill({status:200, body:"{}", contentType:"application/json"}));
-    await page.keyboard.press("l");
+    await page.keyboard.press("Shift+L");
     expect((await saveRequest).url()).toContain(basePath + "/entry/save/");
 
     const before = await page.locator(".rc-doc .body").innerHTML();
@@ -102,6 +102,13 @@ test.describe("non-root Reeder BASE_URL", () => {
     await expect(page).toHaveURL(new RegExp(`${basePath}/tags/entries/entry/\\d+$`));
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL(baseURL + basePath + "/tags/entries/entries/all");
+
+    await prefixed(page, "/unread");
+    const unreadHref = await page.locator(".rc-row-inner").first().getAttribute("href");
+    const nextUnread = page.waitForResponse(resp => new URL(resp.url()).pathname === basePath + "/reeder/next-unread");
+    await page.keyboard.press("Space");
+    expect((await nextUnread).ok()).toBeTruthy();
+    await expect(page).toHaveURL(baseURL + unreadHref);
 
     const csrf = await page.locator("body").getAttribute("data-csrf-token");
     const logout = await page.request.post(baseURL + basePath + "/logout", {form:{csrf:csrf || ""}, maxRedirects:0});

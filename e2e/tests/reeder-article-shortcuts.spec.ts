@@ -91,12 +91,12 @@ test("article save shortcut uses its rendered form and respects a disabled butto
   await page.route(`**/entry/save/${id}`, async route => { saves++; await route.fulfill({status:200, body:"{}", contentType:"application/json"}); });
   const button = form.locator("button[type=submit]");
   await button.evaluate((element: HTMLButtonElement) => element.disabled = true);
-  await page.keyboard.press("l");
+  await page.keyboard.press("Shift+L");
   await page.waitForTimeout(150);
   expect(saves).toBe(0);
   await button.evaluate((element: HTMLButtonElement) => element.disabled = false);
   const saveRequest = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith(`/entry/save/${id}`));
-  await page.keyboard.press("l");
+  await page.keyboard.press("Shift+L");
   await saveRequest;
   await expect.poll(() => saves).toBe(1);
 });
@@ -112,7 +112,7 @@ test("article save shortcut is inert when no save action is rendered", async ({ 
   await expect(page.locator("[data-pane=article] form[action*='/entry/save/']")).toHaveCount(0);
   let saves = 0;
   page.on("request", request => { if (request.method() === "POST" && /\/entry\/save\//.test(request.url())) saves++; });
-  await page.keyboard.press("l");
+  await page.keyboard.press("Shift+L");
   await page.waitForTimeout(200);
   expect(saves).toBe(0);
 });

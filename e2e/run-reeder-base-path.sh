@@ -28,5 +28,5 @@ for _ in $(seq 1 200); do
   sleep .2
 done
 cd e2e
-PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/ms-playwright}" PLAYWRIGHT_OUTPUT_DIR="$run/artifacts" REEDER_BASE_PATH_TEST=1 bun run test -- --workers=1 tests/reeder-base-path.spec.ts
+PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/ms-playwright}" PLAYWRIGHT_OUTPUT_DIR="$run/artifacts" REEDER_BASE_PATH_TEST=1 bun run test -- --workers=1 tests/reeder-base-path.spec.ts tests/reeder-scroll-loading.spec.ts
 printf 'Reeder BASE_URL artifacts: %s\n' "$run"

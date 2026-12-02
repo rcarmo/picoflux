@@ -1026,7 +1026,7 @@ test.describe("audit regressions", () => {
     await expect(retainedRow.locator(".rc-row-unread .icon")).toBeHidden();
   });
 
-  test("folder disclosure persists and hides zero-count feeds for the active filter", async ({ page }) => {
+  test("folder disclosure persists, lists each feed once, and hides zero-count feeds", async ({ page }) => {
     await page.setViewportSize({width:1180, height:760});
     const feedURL = await setup(page);
     const zeroFeedURL = await subscribe(page);
@@ -1037,23 +1037,37 @@ test.describe("audit regressions", () => {
     const zeroPath = new URL(zeroFeedURL).pathname;
     const feedPath = new URL(feedURL).pathname;
     await page.goto("/unread");
-    await expect(page.locator(`.rc-source-list a[href="${zeroPath}"]`)).toHaveCount(0);
-    const folder = page.locator(".rc-folder").filter({has:page.locator(`.rc-src.child[href="${feedPath}"]`)});
+    const sourceList = page.locator(".rc-source-list");
+    const feed = sourceList.locator(`a[href="${feedPath}"]`);
+    await expect(sourceList.getByRole("region", {name:"Feeds", exact:true})).toHaveCount(0);
+    await expect(sourceList.locator(`a[href="${zeroPath}"]`)).toHaveCount(0);
+    await expect(feed).toHaveCount(1);
+    await expect(feed).toHaveClass(/\bchild\b/);
+    const folder = sourceList.locator(".rc-folder").filter({has:page.locator(`a[href="${feedPath}"]`)});
     const disclosure = folder.locator(".rc-disclose");
     await expect(disclosure).toHaveAttribute("aria-expanded", "true");
     await disclosure.click();
     await expect(disclosure).toHaveAttribute("aria-expanded", "false");
     await expect(folder.locator(".rc-children")).toBeHidden();
+    await expect(feed).toBeHidden();
     await expect(page).toHaveURL("/unread");
     await page.reload();
     await expect(disclosure).toHaveAttribute("aria-expanded", "false");
     await disclosure.press("Enter");
     await expect(disclosure).toHaveAttribute("aria-expanded", "true");
     await expect(folder.locator(".rc-children")).toBeVisible();
-    await page.goto("/entries/all");
-    await expect(page.locator(`.rc-source-list a[href="${zeroPath}/all"]`).first()).toBeVisible();
+    await sourceList.locator(".rc-src.smart").focus();
+    await page.keyboard.press("3");
+    await expect(page).toHaveURL("/entries/all");
+    await expect(sourceList).toHaveAttribute("data-filter", "all");
+    const allFeed = sourceList.locator(`a[href="${zeroPath}/all"]`);
+    await expect(allFeed).toHaveCount(1);
+    await expect(allFeed).toHaveClass(/\bchild\b/);
+    await expect(allFeed).toBeVisible();
     await page.goto(zeroPath);
-    await expect(page.locator(`.rc-source-list a.selected[href="${zeroPath}"]`).first()).toBeVisible();
+    const selected = sourceList.locator(`a.selected[href="${zeroPath}"]`);
+    await expect(selected).toHaveCount(1);
+    await expect(selected).toBeVisible();
   });
 
   test("mouse wheel scrolls both Reeder feed and article lists", async ({ page }) => {
@@ -1100,7 +1114,7 @@ test.describe("audit regressions", () => {
     expect(await response.text()).toMatch(new RegExp(`class="rc-row[^\"]*read[^\"]*"[^>]*data-entry-id="${id}"`));
   });
 
-  test("article star label, original URL and reduced-motion Space stay correct", async ({ page }) => {
+  test("article star label, original URL and reduced-motion Shift+Space stay correct", async ({ page }) => {
     const assertCSP = await watchCSP(page);
     await page.emulateMedia({reducedMotion:"reduce"});
     const feedURL = await setup(page); await articleURL(page, feedURL);
@@ -1133,7 +1147,7 @@ test.describe("audit regressions", () => {
       }) as typeof scroll.scrollBy;
     });
     await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
-    await page.keyboard.press("Space");
+    await page.keyboard.press("Shift+Space");
     await expect.poll(() => page.evaluate(() => (window as any).__spaceBehavior)).toBe("auto");
     assertCSP();
   });

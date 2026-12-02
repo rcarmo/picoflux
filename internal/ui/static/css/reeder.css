@@ -1275,6 +1275,7 @@ body:has(> .rc) {
     cursor: pointer;
 }
 
+.rc-btn[hidden] { display: none; }
 .rc-btn:hover,
 .rc-btn:focus-visible,
 .rc-btn:active { color: var(--rc-interaction); background: var(--rc-pill); }
@@ -1436,6 +1437,7 @@ body:has(> .rc) {
     font-size: 13px;
     line-height: 1.2;
 }
+.rc-pagination[aria-busy="true"] { cursor: progress; }
 .rc-page-links { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .rc-page-links > :is(a, [aria-disabled]) {
     display: flex;

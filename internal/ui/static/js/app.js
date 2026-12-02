@@ -541,16 +541,21 @@ function updateReadingHistoryPaginationLinks() {
 function goToPage(page, reloadOnFail = false) {
     if (isEntryView()) {
         const direction = readingHistoryDirectionFromPage(page);
-        if (direction !== 0 && readingHistoryGo(direction)) return;
+        if (direction !== 0 && readingHistoryGo(direction)) return true;
     }
 
     const element = document.querySelector(`:is(a, button)[data-page=${page}]`);
 
     if (element) {
-        document.location.href = element.href;
-    } else if (reloadOnFail) {
-        reloadPageAtTop();
+        if (typeof element.click === "function") element.click();
+        else document.location.href = element.href;
+        return true;
     }
+    if (reloadOnFail) {
+        reloadPageAtTop();
+        return true;
+    }
+    return false;
 }
 
 /**
@@ -566,11 +571,9 @@ function goToPage(page, reloadOnFail = false) {
  */
 function goToPreviousPage(offset) {
     if (offset instanceof KeyboardEvent) offset = -1;
-    if (isListView()) {
-        goToListItem(offset);
-    } else if (!readingHistoryGo(-1)) {
-        goToPage("previous");
-    }
+    if (isListView()) return goToListItem(offset);
+    if (!isEntryView()) return false;
+    return readingHistoryGo(-1) || goToPage("previous");
 }
 
 /**
@@ -586,11 +589,9 @@ function goToPreviousPage(offset) {
  */
 function goToNextPage(offset) {
     if (offset instanceof KeyboardEvent) offset = 1;
-    if (isListView()) {
-        goToListItem(offset);
-    } else if (!readingHistoryGo(1)) {
-        goToPage("next");
-    }
+    if (isListView()) return goToListItem(offset);
+    if (!isEntryView()) return false;
+    return readingHistoryGo(1) || goToPage("next");
 }
 
 /**
@@ -651,7 +652,7 @@ function goToAddSubscriptionPage() {
 function goToListItem(offset) {
     const items = getVisibleEntries();
     if (items.length === 0) {
-        return;
+        return false;
     }
 
     const currentItem = document.querySelector(".current-item");
@@ -661,7 +662,7 @@ function goToListItem(offset) {
         items[0].classList.add("current-item");
         items[0].focus();
         scrollPageTo(items[0]);
-        return;
+        return true;
     }
 
     // Find the index of the current item
@@ -672,7 +673,7 @@ function goToListItem(offset) {
         items[0].classList.add("current-item");
         items[0].focus();
         scrollPageTo(items[0]);
-        return;
+        return true;
     }
 
     // Calculate the new item index
@@ -693,7 +694,9 @@ function goToListItem(offset) {
         newItem.classList.add("current-item");
         newItem.focus();
         scrollPageTo(newItem);
+        return true;
     }
+    return false;
 }
 
 /**
@@ -1509,8 +1512,10 @@ function initializeKeyboardShortcuts() {
     keyboardHandler.on("/", () => goToPage("search"));
 
     // Item navigation
-    keyboardHandler.on("ArrowLeft", goToPreviousPage);
-    keyboardHandler.on("ArrowRight", goToNextPage);
+    keyboardHandler.on("ArrowUp", goToPreviousPage);
+    keyboardHandler.on("ArrowDown", goToNextPage);
+    keyboardHandler.on("ArrowLeft", () => goToPage("previous"));
+    keyboardHandler.on("ArrowRight", () => goToPage("next"));
     keyboardHandler.on("k", goToPreviousPage);
     keyboardHandler.on("p", goToPreviousPage);
     keyboardHandler.on("j", goToNextPage);
