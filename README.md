@@ -4,9 +4,10 @@ picoflux
 **Picoflux is a self-hosted feed reader based on [Miniflux 2](https://github.com/miniflux/v2).**
 It uses embedded, pure-Go SQLite, so you can run it without a separate database server.
 
-[Download v0.1.1](https://github.com/rcarmo/picoflux/releases/tag/v0.1.1) for
+[Download v0.1.2](https://github.com/rcarmo/picoflux/releases/tag/v0.1.2) for
 Linux or macOS (amd64 or arm64), or use the container images below.
-This patch improves Reeder Classic navigation, feed management, and pagination.
+Reeder Classic loads more articles as you scroll and adds keyboard navigation
+between panes, lists, and unread articles.
 
 > [!NOTE]
 > This is an unofficial, community-maintained fork. It is **not** affiliated
@@ -61,7 +62,7 @@ Installation
 ### Binary
 
 Download the binary for your platform and verify it against the matching
-SHA-256 file from the [v0.1.1 release](https://github.com/rcarmo/picoflux/releases/tag/v0.1.1).
+SHA-256 file from the [v0.1.2 release](https://github.com/rcarmo/picoflux/releases/tag/v0.1.2).
 Rename the binary to `picoflux`. Set `DATABASE_URL` to a SQLite file in a
 directory writable by the account running Picoflux. The server applies SQLite
 migrations at startup. To initialise a database and create an admin:
@@ -92,7 +93,7 @@ keep your existing database mount.
 ```yaml
 services:
   picoflux:
-    image: ghcr.io/rcarmo/picoflux:0.1.1
+    image: ghcr.io/rcarmo/picoflux:0.1.2
     ports:
       - "127.0.0.1:8080:8080"
     environment:
@@ -107,14 +108,14 @@ services:
 Open <http://127.0.0.1:8080>. Once the admin account exists, remove the
 bootstrap settings (`CREATE_ADMIN`, `ADMIN_USERNAME`, and `ADMIN_PASSWORD`)
 from subsequent starts. The distroless image is
-`ghcr.io/rcarmo/picoflux:0.1.1-distroless`; make sure its non-root user can
+`ghcr.io/rcarmo/picoflux:0.1.2-distroless`; make sure its non-root user can
 write to the mounted data directory if you switch images.
 
 Releases & CI
 -------------
 
 The binary and container release workflows run when a version tag such as
-`v0.1.1` is pushed:
+`v0.1.2` is pushed:
 
 - **`release.yml`** builds `linux-amd64`, `linux-arm64`, `darwin-amd64`, and
   `darwin-arm64` with the corresponding native Makefile targets, then attaches
