@@ -44,6 +44,8 @@
     let retainedListValidator = quotedValidator(root.dataset.listValidator);
     let retainedListMutationRevision = 0;
     let retainedListPendingWrites = 0;
+    let retainedListWritesDone;
+    let settleRetainedListWrites;
     let retainedListReconcileAfterWrites = false;
     let retainedListReconcileAttempts = 1;
     let reconciliationTimer = 0;
@@ -359,7 +361,9 @@
     function beginRetainedListWrite() {
         const write = {generation:navigationGeneration, renderedURL, unknown:false};
         retainedListMutationRevision++;
-        retainedListPendingWrites++;
+        if (retainedListPendingWrites++ === 0) {
+            retainedListWritesDone = new Promise(resolve => { settleRetainedListWrites = resolve; });
+        }
         listPageController?.abort();
         retainedListDirty = true;
         return write;
@@ -380,6 +384,7 @@
 
     function finishRetainedListWrite(write) {
         retainedListPendingWrites = Math.max(0, retainedListPendingWrites - 1);
+        if (retainedListPendingWrites === 0) settleRetainedListWrites?.();
         retainedListMutationRevision++;
         retainedListDirty = true;
         const navigated = write.generation !== navigationGeneration || write.renderedURL !== renderedURL;
@@ -449,7 +454,7 @@
         return doc;
     }
 
-    function listAtBottom(scroll) {
+    function scrollAtBottom(scroll) {
         return scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 4;
     }
 
@@ -458,7 +463,7 @@
         const {scroll, generation} = pendingListScroll;
         pendingListScroll = null;
         requestAnimationFrame(() => {
-            if (generation === navigationGeneration && listAtBottom(scroll)) void loadNextListPage(scroll);
+            if (generation === navigationGeneration && scrollAtBottom(scroll)) void loadNextListPage(scroll);
         });
     }
 
@@ -526,11 +531,11 @@
         scroll.addEventListener("scroll", () => {
             const down = scroll.scrollTop > listScrollPositions.get(scroll);
             listScrollPositions.set(scroll, scroll.scrollTop);
-            if (down && listAtBottom(scroll)) void loadNextListPage(scroll);
+            if (down && scrollAtBottom(scroll)) void loadNextListPage(scroll);
         }, {passive:true});
         // Also works when a small page doesn't fill the viewport.
         scroll.addEventListener("wheel", event => {
-            if (!event.ctrlKey && event.deltaY > 0 && listAtBottom(scroll)) void loadNextListPage(scroll);
+            if (!event.ctrlKey && event.deltaY > 0 && scrollAtBottom(scroll)) void loadNextListPage(scroll);
         }, {passive:true});
     }
 
@@ -597,7 +602,7 @@
         return true;
     }
 
-    async function revalidateRetainedList(expectedGeneration = navigationGeneration) {
+    async function revalidateRetainedList(expectedGeneration = navigationGeneration, allowShorter = false) {
         if (!retainedListURL || expectedGeneration !== navigationGeneration || retainedListPendingWrites) return;
         retainedListController?.abort();
         listPageController?.abort();
@@ -617,7 +622,7 @@
                 if (!isCurrent()) return;
                 if (check.status === 304) {
                     retainedListValidatedAt = Date.now();
-                    return;
+                    return true;
                 }
                 if (!check.ok) throw new Error(`HTTP ${check.status}`);
                 const sourceHTML = await check.text();
@@ -647,6 +652,9 @@
                 const next = await fetchListPage(nextURL, controller.signal);
                 if (!isCurrent()) return;
                 if (next.querySelector(".rc").dataset.listValidator !== validator) {
+                    // An explicit refresh can show the fresh prefix even while
+                    // background feed updates change the later pages.
+                    if (allowShorter) break;
                     retainedListDirty = true;
                     return;
                 }
@@ -655,7 +663,7 @@
             }
             const scroll = scrollPane("list");
             if (scroll) failedListPages.delete(scroll);
-            patchRetainedList(doc, expectedGeneration, requestedURL, controller, mutationRevision);
+            return patchRetainedList(doc, expectedGeneration, requestedURL, controller, mutationRevision);
         } catch (error) {
             if (error.name !== "AbortError" && isCurrent()) {
                 retainedListDirty = true;
@@ -763,7 +771,7 @@
         return {filter, scope: feed ? `feed:${feed}` : category ? `category:${category}` : "all"};
     }
 
-    async function refreshSources(rawURL = location.href) {
+    async function refreshSources(rawURL = location.href, updateListCount = true) {
         clearTimeout(sourceRefreshTimer);
         const generation = navigationGeneration;
         const requestedState = sourceStateForURL(rawURL);
@@ -788,7 +796,7 @@
                 }
                 const count = next?.querySelector(".rc-src.smart .rc-count")?.textContent.trim();
                 const subtitle = pane("list")?.querySelector(".rc-large-title p");
-                if (count && subtitle && isCurrent()) subtitle.textContent = count;
+                if (updateListCount && count && subtitle && isCurrent()) subtitle.textContent = count;
             } catch (error) {
                 if (error.name !== "AbortError" && isCurrent()) console.error("Unable to refresh Reeder sources", error);
             }
@@ -1451,7 +1459,7 @@
             const dy=state.dy, armed=Math.min(100,Math.abs(dy)*.5)>=64;
             scroll.querySelector(".rc-pull-indicator")?.remove();
             if (page) {
-                if (listAtBottom(scroll)) void loadNextListPage(scroll);
+                if (scrollAtBottom(scroll)) void loadNextListPage(scroll);
                 return;
             }
             if (!armed || state.cancelled) return;
@@ -1465,22 +1473,45 @@
         scroll.addEventListener("touchend", event => commitPull(event.changedTouches[0]), {passive:true});
     }
 
-    function refreshCurrentList(scopeOnly = false) {
+    async function refreshCurrentList(scopeOnly = false) {
+        if (paneNavigationPending) return;
         markRetainedListDirty();
         const generation = navigationGeneration;
         const requestedURL = renderedURL;
         const isCurrent = () => generation === navigationGeneration && requestedURL === renderedURL;
-        if (!scopeOnly) {
-            fetch(withBasePath("/feeds/refresh"), {method:"POST", headers:{"X-Csrf-Token":csrf()}})
-                .then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); if (isCurrent()) return navigate(location.href, "replace"); })
-                .then(() => { if (isCurrent()) toast("Up to date"); }, e => { if (isCurrent()) toast(e.message); });
-            return;
-        }
-        const state = sourceStateForURL(renderedURL);
+        const state = sourceStateForURL(requestedURL);
+        const {scope} = state;
         let url = "/feeds/refresh";
-        if (state.scope.startsWith("feed:")) url=`/feed/${state.scope.slice(5)}/refresh`;
-        else if (state.scope.startsWith("category:")) url=`/category/${state.scope.slice(9)}/entries/refresh`;
-        fetch(withBasePath(url),{method:"POST",headers:{"X-Csrf-Token":csrf()}}).then(r=>{if(!r.ok)throw Error(`HTTP ${r.status}`);if(isCurrent())return window.picofluxReederNavigate(location.href,"replace")}).then(()=>{if(isCurrent())toast("Up to date")},e=>{if(isCurrent())toast(e.message)});
+        if (scopeOnly && scope.startsWith("feed:")) url = `/feed/${scope.slice(5)}/refresh`;
+        else if (scopeOnly && scope.startsWith("category:")) url = `/category/${scope.slice(9)}/entries/refresh`;
+        try {
+            const response = await fetch(withBasePath(url), {method:"POST", headers:{"X-Csrf-Token":csrf()}});
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            if (!isCurrent()) return;
+
+            // Revalidate the selected filter in place, keeping the open article.
+            // If a write overlaps the list request, retry after it settles.
+            while (isCurrent()) {
+                if (retainedListPendingWrites) {
+                    await retainedListWritesDone;
+                    continue;
+                }
+                if (!retainedListURL || !sameSourceState(sourceStateForURL(retainedListURL), state)) {
+                    await navigate(requestedURL, "replace");
+                    return;
+                }
+                const revision = retainedListMutationRevision;
+                markRetainedListDirty();
+                const refreshed = await revalidateRetainedList(generation, true);
+                if (!isCurrent()) return;
+                if (revision !== retainedListMutationRevision) continue;
+                refreshSources(requestedURL, !refreshed);
+                if (!refreshed) toast(document.body.dataset.requestError);
+                return;
+            }
+        } catch (error) {
+            if (isCurrent()) toast(error.message);
+        }
     }
 
     function navigateNeighbour(direction) {
@@ -1563,7 +1594,7 @@
         const sheet=openOverlay("dialog");sheet.classList.add("rc-keys","rc-settings-sheet");sheet.setAttribute("aria-modal","true");
         sheet.setAttribute("aria-label","Reeder keyboard shortcuts");const h=document.createElement("h2");h.textContent="Reeder keyboard shortcuts";sheet.append(h);const close=document.createElement("button");close.type="button";close.className="rc-btn rc-sheet-close";close.textContent="×";close.setAttribute("aria-label","Close keyboard shortcuts");close.onclick=closeOverlay;sheet.prepend(close);
         const list=document.createElement("dl");
-        const keys=["J / K / ↓ / ↑ — next / previous item","H / L / ← / → — back / forward","Space — next unread article", "Shift+Space — page up","M — toggle read","S — star","Shift+L — read later","A — mark all","G / D — Reader View","I / O / Enter — open article","B / V — original","Esc / . — back","1 / 2 / 3 or Mod+1..3 — filters","N / P — next / previous source","R / Shift+R — refresh all / scope","U — sources","/ — search","+ — add subscription","? — shortcuts","Tab / Shift+Tab — native focus order"];
+        const keys=["J / K / ↓ / ↑ — next / previous item","H / L / ← / → — back / forward","Space — page down / next unread article", "Shift+Space — page up","M — toggle read","S — star","Shift+L — read later","A — mark all","G / D — Reader View","I / O / Enter — open article","B / V — original","Esc / . — back","1 / 2 / 3 or Mod+1..3 — filters","N / P — next / previous source","r / R — refresh all / refresh current scope","U — sources","/ — search","+ — add subscription","? — shortcuts","Tab / Shift+Tab — native focus order"];
         for(const label of keys){const div=document.createElement("div");div.textContent=label;list.append(div)}sheet.append(list);sheet.addEventListener("keydown",e=>trapSheetKey(e,sheet));sheet.querySelector("button")?.focus();
     }
     function navigateFilter(filter) {
@@ -1770,10 +1801,20 @@
         const name=pane(focusedPane)?.classList.contains("rc-pane-active")?focusedPane:view==="sources"?"sources":view==="list"?"list":"article";
         return document.querySelector(`[data-pane="${name}"] .rc-scroll`);
     }
-    function scrollReadingPaneUp() {
-        const scroll=activeReadingPane();
-        if(!scroll)return false;
-        scroll.scrollBy({top:-Math.max(scroll.clientHeight*.85,80),behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+    function scrollReadingPane(scroll, direction) {
+        if (!scroll) return false;
+        scroll.scrollBy({top:direction * Math.max(scroll.clientHeight * .85, 80),
+            behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+        return true;
+    }
+    function handleSpace(event, listContext, sourceContext) {
+        if (event.shiftKey) return scrollReadingPane(activeReadingPane(), -1);
+        if (paneNavigationPending) return true;
+        const article = root.dataset.view === "article" ? scrollPane("article") : null;
+        if (article && !scrollAtBottom(article)) return scrollReadingPane(article, 1);
+        // An open article remains the reading target even if a mouse click
+        // left keyboard focus on its row in the adjacent list.
+        if (!event.repeat) void openNextUnread(!article && listContext, !article && sourceContext);
         return true;
     }
     function keyboardContext(event) {
@@ -1820,14 +1861,11 @@
         case"i":case"o":case"Enter":handled=listContext&&openSelected();break;
         case"b":case"v":{const row=document.activeElement?.closest?.(".rc-row");const href=row?.dataset.originalUrl||document.querySelector(".rc-doc [data-original-url]")?.dataset.originalUrl||document.querySelector(".rc-doc h1 a")?.href;if(href)window.open(href,"_blank","noopener");else handled=false;break;}
         case"Escape":case".":if(view==="article")handled=backFromArticle();else if(view==="list")navigateToSources();else handled=false;break;
-        case" ":
-            if (event.shiftKey) handled=scrollReadingPaneUp();
-            else if (!event.repeat) void openNextUnread(listContext, sourceContext);
-            break;
+        case" ":handled=handleSpace(event,listContext,sourceContext);break;
         case"1":navigateFilter("starred");break;case"2":navigateFilter("unread");break;case"3":navigateFilter("all");break;
         case"n":handled=moveSource(1);break;case"p":handled=moveSource(-1);break;
         case"r":handled=view==="list"||view==="article";if(handled)refreshCurrentList(false);break;
-        case"R":handled=view==="list"||view==="article";if(handled)refreshCurrentList(true);break;
+        case"R":handled=view==="list"||view==="article"||view==="sources";if(handled&&!event.repeat)refreshCurrentList(true);break;
         case"u":navigateToSources();break;
         case"/":{const input=document.querySelector(".rc-search-inline input");handled=Boolean(input);input?.focus();break;}
         case"+":queueNavigationFocus("management");navigate(withBasePath("/subscribe"));break;

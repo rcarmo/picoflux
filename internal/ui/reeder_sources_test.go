@@ -232,6 +232,20 @@ func TestShowReederSourcesRendersFragment(t *testing.T) {
 		t.Errorf("selected feed should have exactly one link nested in its folder: %s", body)
 	}
 
+	folderMarker := `data-reeder-folder="` + formatID(category.ID) + `"`
+	for _, filter := range []string{"unread", "all"} {
+		req := httptest.NewRequest(http.MethodGet, "/reeder/sources?filter="+filter+"&scope=feed:"+formatID(feed.ID), nil)
+		req = req.WithContext(context.WithValue(req.Context(), request.WebSessionContextKey, session))
+		res := httptest.NewRecorder()
+		(&handler{store: store, tpl: engine}).showReederSources(res, req)
+		if res.Code != http.StatusOK {
+			t.Fatalf("%s fragment status = %d; body=%s", filter, res.Code, res.Body.String())
+		}
+		if visible := strings.Contains(res.Body.String(), folderMarker); visible != (filter == "all") {
+			t.Errorf("%s fragment has empty folder = %t: %s", filter, visible, res.Body.String())
+		}
+	}
+
 	historyReq := httptest.NewRequest(http.MethodGet, "/reeder/sources?filter=history&scope=all", nil)
 	historyReq = historyReq.WithContext(context.WithValue(historyReq.Context(), request.WebSessionContextKey, session))
 	historyRes := httptest.NewRecorder()

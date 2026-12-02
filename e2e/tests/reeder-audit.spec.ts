@@ -1185,14 +1185,29 @@ test.describe("audit regressions", () => {
     const ids = await page.locator(".rc-row").evaluateAll(rows => rows.map(row => Number((row as HTMLElement).dataset.entryId)).filter(Boolean));
     if (ids.length) expect((await page.request.post("/entry/status", {headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || "", "Content-Type":"application/json"}, data:{entry_ids:ids, status:"unread"}})).ok()).toBeTruthy();
     await page.goto(href!);
-    await page.locator(".rc-row-inner").first().click();
+    const original = page.locator(".rc-row").filter({hasText:"Original refresh entry"});
+    const originalID = Number(await original.getAttribute("data-entry-id"));
+    await original.locator(".rc-row-inner").click();
     await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+    const reading = page.url();
+    const article = await page.locator(".rc-doc").elementHandle();
+    const read = await page.request.post("/entry/status", {
+      headers:{"X-Csrf-Token":await page.locator("body").getAttribute("data-csrf-token") || ""},
+      data:{entry_ids:[originalID], status:"read"},
+    });
+    expect(read.ok()).toBeTruthy();
+    await expect(original).toHaveCount(1);
     const refresh = page.waitForResponse(response => response.url().endsWith("/refresh") && response.request().method() === "POST");
     await page.keyboard.press("R");
-    expect([200, 301, 302, 303]).toContain((await refresh).status());
-    await expect(page.locator(".rc")).toHaveAttribute("data-view", "article");
+    expect((await refresh).status()).toBeLessThan(400);
+    const inserted = page.locator(".rc-row-title").filter({hasText:"Inserted by refresh"});
+    await expect(original).toHaveCount(0);
+    await expect(inserted).toHaveCount(1);
+    await expect(page).toHaveURL(reading);
+    expect(await article!.evaluate(el => el.isConnected)).toBe(true);
     await page.goBack();
-    await expect(page.locator(".rc-row-title").filter({hasText:"Inserted by refresh"})).toHaveCount(1);
+    await expect(inserted).toHaveCount(1);
+    await expect(original).toHaveCount(0);
   });
 
   test("second page mutation revalidates a retained list on Back", async ({ page, context }) => {

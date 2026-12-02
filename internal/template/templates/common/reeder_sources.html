@@ -8,6 +8,7 @@
     <section class="rc-source-section" aria-label="{{ t "reeder.sources.folders" }}">
         <h2 class="rc-sec">{{ t "reeder.sources.folders" }}</h2>
         {{ range .sources.Categories }}
+        {{ if or (ne $.sources.Filter "unread") (gt .Unread 0) }}
         {{ $hasChildren := false }}
         {{ range .Feeds }}{{ if .VisibleIn $.sources.Filter $.sources.ScopeType $.sources.ScopeID }}{{ $hasChildren = true }}{{ end }}{{ end }}
         <div class="rc-folder" data-reeder-folder="{{ .ID }}">
@@ -36,6 +37,7 @@
             </div>
             {{ end }}
         </div>
+        {{ end }}
         {{ end }}
     </section>
 </div>

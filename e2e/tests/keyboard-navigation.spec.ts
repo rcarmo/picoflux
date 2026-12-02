@@ -72,6 +72,52 @@ const activeLabel = (page: Page) => page.evaluate(() => {
   };
 });
 
+const articleScroll = (page: Page) => page.locator('[data-pane="article"] .rc-scroll');
+const goToArticleBottom = (page: Page) => articleScroll(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
+
+test("Reeder Space pages through an open article before advancing", async ({ page }) => {
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const feed = await setup(page);
+  await page.goto(feed);
+  const links = page.locator(".rc-row-inner");
+  const nextURL = await links.nth(1).getAttribute("href");
+  await links.first().click();
+  const heading = page.locator(".rc-doc h1");
+  await heading.focus();
+  await page.keyboard.press("g");
+  await expect.poll(() => page.locator(".rc-doc .body").evaluate(el => el.childElementCount)).toBeGreaterThan(75);
+  const reading = page.url();
+  const scroll = articleScroll(page);
+
+  // The article still owns Space when a mouse click leaves focus in the list.
+  if (await links.first().isVisible()) await links.first().focus();
+  let unreadRequests = 0;
+  page.on("request", r => { if (new URL(r.url()).pathname === "/reeder/next-unread") unreadRequests++; });
+  const position = () => scroll.evaluate(el => el.scrollTop);
+  const remaining = () => scroll.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+
+  await page.keyboard.press("Space");
+  await expect.poll(position).toBeGreaterThan(0);
+  await expect.poll(remaining).toBeGreaterThan(4);
+  await expect(page).toHaveURL(reading);
+  const firstScroll = await position();
+  await page.keyboard.down("Space");
+  await expect.poll(position).toBeGreaterThan(firstScroll);
+  await goToArticleBottom(page);
+  await expect.poll(remaining).toBeLessThan(4);
+  await page.keyboard.down("Space"); // a repeating key may scroll, but may not open another article
+  await page.keyboard.up("Space");
+  expect(unreadRequests).toBe(0);
+  await expect(page).toHaveURL(reading);
+
+  const lookup = page.waitForResponse(r => new URL(r.url()).pathname === "/reeder/next-unread");
+  await page.keyboard.press("Space");
+  expect((await lookup).ok()).toBeTruthy();
+  await expect(page).toHaveURL(nextURL!);
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveCSS("outline-style", "none");
+});
+
 test("Reeder Space skips read articles and continues into another feed", async ({ page }) => {
   const firstPath = await setup(page);
   const secondPath = await subscribe(page);
@@ -103,14 +149,17 @@ test("Reeder Space skips read articles and continues into another feed", async (
   await expect(page).toHaveURL(`/unread/feed/${firstID}/entry/${a}`);
   const heading = page.locator(".rc-doc h1");
   await expect(heading).toBeFocused();
+  await goToArticleBottom(page);
   await page.keyboard.press("Space");
   await expect(page).toHaveURL(`/unread/feed/${firstID}/entry/${b}`);
   await expect(heading).toBeFocused();
+  await goToArticleBottom(page);
   await page.keyboard.press("Space");
   await expect(page).toHaveURL(`/unread/feed/${secondID}/entry/${c}`);
   await expect(heading).toBeFocused();
   await expect(page.locator('[data-pane="article"] [data-nav="close"]')).toHaveAttribute("href", secondPath);
   await expect(page.locator(`[data-pane="list"] .rc-row[data-entry-id="${c}"]`)).toHaveCount(1);
+  await goToArticleBottom(page);
   await page.keyboard.press("Space");
   await expect(page.getByRole("status")).toContainText("There are no unread entries");
   await expect(page).toHaveURL(`/unread/feed/${secondID}/entry/${c}`);
@@ -121,6 +170,74 @@ test("Reeder Space skips read articles and continues into another feed", async (
   await page.goForward();
   await expect(page).toHaveURL(`/unread/feed/${secondID}/entry/${c}`);
   await expect(page.locator(`[data-pane="list"] .rc-row[data-entry-id="${c}"]`)).toHaveCount(1);
+});
+
+test("Reeder R updates entries and folders without changing the selected filter", async ({ page }) => {
+  const feed = await setup(page);
+  const csrf = await page.locator("body").getAttribute("data-csrf-token") || "";
+  const created = await page.request.post("/category/save", {
+    form:{csrf, title:"Empty refresh-test folder"}, maxRedirects:0,
+  });
+  expect(created.status()).toBe(302);
+  await page.goto(feed);
+  const list = page.locator('[data-pane="list"]');
+  const sources = page.locator(".rc-source-list");
+  const folderId = await sources.locator(".rc-folder").filter({has:page.locator(`a[href="${feed}"]`)})
+    .getAttribute("data-reeder-folder");
+  const feedFolder = sources.locator(`[data-reeder-folder="${folderId}"]`);
+  const emptyFolder = sources.locator(".rc-folder").filter({hasText:"Empty refresh-test folder"});
+  await expect(feedFolder).toHaveCount(1);
+  await expect(emptyFolder).toHaveCount(0);
+  const id = await list.locator(".rc-row").first().getAttribute("data-entry-id");
+  const row = list.locator(`.rc-row[data-entry-id="${id}"]`);
+  let release!: () => void;
+  let received!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const pendingWrite = new Promise<void>(resolve => { received = resolve; });
+  await page.route("**/entry/status", async route => {
+    received();
+    await gate;
+    await route.continue();
+  });
+  const refresh = () => page.waitForResponse(r => r.request().method() === "POST" &&
+    new URL(r.url()).pathname === feed.replace(/\/entries$/, "/refresh"));
+  try {
+    await row.locator("a").focus();
+    await page.keyboard.press("m");
+    await pendingWrite;
+    const refreshed = refresh();
+    await page.keyboard.press("R");
+    expect((await refreshed).status()).toBeLessThan(400);
+    await expect(row).toHaveCount(1);
+    release();
+    await expect(row).toHaveCount(0);
+    await expect(page).toHaveURL(feed);
+  } finally { release(); }
+
+  const marked = await page.request.post(feed.replace(/\/entries$/, "/mark-all-as-read"), {form:{csrf}, maxRedirects:0});
+  expect(marked.status()).toBe(302);
+  const unreadRefreshed = refresh();
+  await page.keyboard.press("R");
+  expect((await unreadRefreshed).status()).toBeLessThan(400);
+  await expect(list.locator(".rc-row")).toHaveCount(0);
+  await expect(feedFolder).toHaveCount(0);
+  await expect(emptyFolder).toHaveCount(0);
+  await expect(page).toHaveURL(feed);
+
+  await list.locator('[data-filter="all"]').click();
+  await expect(page).toHaveURL(feed + "/all");
+  await expect(row).toHaveClass(/read/);
+  await expect(feedFolder).toHaveCount(1);
+  await expect(emptyFolder).toHaveCount(1);
+  const allRefreshed = page.waitForResponse(r => new URL(r.url()).pathname === feed + "/all" &&
+    r.request().headers()["x-reeder-panes"] === "list");
+  await page.keyboard.press("R");
+  expect((await allRefreshed).ok()).toBe(true);
+  await expect(page).toHaveURL(feed + "/all");
+  await expect(list.locator('[data-filter="all"]')).toHaveAttribute("aria-current", "page");
+  await expect(row).toHaveClass(/read/);
+  await expect(feedFolder).toHaveCount(1);
+  await expect(emptyFolder).toHaveCount(1);
 });
 
 test("Reeder list navigation keeps cursor focus, read rows, paging and Shift+Space in agreement", async ({ page }) => {
@@ -220,6 +337,11 @@ test("Reeder article, panes, menus and native controls retain keyboard focus", a
   await page.keyboard.press("ArrowDown");
   await expect(page).not.toHaveURL(initialArticle);
   await expect(page.locator(".rc-doc > header h1")).toBeFocused();
+  await expect(page.locator(".rc-doc > header h1")).toHaveCSS("outline-style", "none");
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".rc-doc .byline a")).toBeFocused();
+  await expect(page.locator(".rc-doc .byline a")).toHaveCSS("outline-style", "solid");
+  await page.locator(".rc-doc > header h1").focus();
   await page.keyboard.press("ArrowUp");
   await expect(page).toHaveURL(initialArticle);
   await expect(page.locator(".rc-doc > header h1")).toBeFocused();
