@@ -1488,6 +1488,10 @@
             const response = await fetch(withBasePath(url), {method:"POST", headers:{"X-Csrf-Token":csrf()}});
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             if (!isCurrent()) return;
+            if (!scopeOnly) {
+                await navigate(requestedURL, "replace");
+                return;
+            }
 
             // Revalidate the selected filter in place, keeping the open article.
             // If a write overlaps the list request, retry after it settles.
